@@ -193,9 +193,11 @@ S7：健壮性与退出（异常恢复、错误路径、日志脱敏、无残留
   现在可配置）。只有 **READY 后**意外退出才重拉；STARTING 阶段失败不重试，避免坏 profile
   死循环。恢复期间状态为 `FAILED + recovering`，壳显示「正在恢复」并隐藏旧视图，
   重拉 READY 后重新 loadURL。
-- **单元测试**：`electron/dsh/test/s7.test.mjs`（`npm run test:s7`）4/4 通过——脱敏、
-  READY 后崩溃受限重拉、启动期失败不恢复、主动 stop 不恢复。用假 dsh CLI（真 HTTP 服务）
-  模拟，无需真实运行时。
+- **单元测试**：`npm run test:s7` 10/10 通过——`s7.test.mjs` 4 例（脱敏、READY 后崩溃
+  受限重拉、启动期失败不恢复、主动 stop 不恢复，用假 dsh CLI + 真 HTTP 服务模拟）；
+  `provision.test.mjs` 6 例（2026-11-24 补：profile 首次同步、重复同步幂等、副本被改后
+  按模板覆盖防状态残留、模板变更同步、node_modules 断链重建、真实目录不被误删）。
+  provision 是「代码改了但 UI 没变」的高频根源（用户数据副本未同步），此前无单测。
 - **回归**：`npm run smoke:dsh` 8/8、`npm run smoke` ok=true（biyouOk / localModelsOk /
   shell / lan 全绿），无残留进程。
 

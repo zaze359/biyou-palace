@@ -368,7 +368,7 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 | `npm run smoke` | Electron 壳冒烟：截图 + 报告写到 `<userData>/smoke/` |
 | `npm run smoke:quit` | 验证「关窗 → 清理 dsh 子进程 → 无残留」 |
 | `npm run test:lan` | 联阵服务集成测试（HTTP/UDP/SSE/租约） |
-| `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / 无残留） |
+| `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建） |
 | `npm run icon` | 重新生成图标占位 |
 | `scripts/patch-electron-name.mjs` | 开发态把 Electron.app 的 bundle 名改成「碧游宫」（dev 启动器自动调用，幂等） |
 
