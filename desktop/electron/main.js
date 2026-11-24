@@ -18,6 +18,7 @@ import { provisionProfile } from './dsh/provision.js'
 import { DSH_STATE, DshServer } from './dsh/server.js'
 import { redactSecrets } from './dsh/redact.js'
 import { FormationHost } from './lan-host/index.js'
+import { probeLocalModelsSettings } from '../scripts/settings-probe.mjs'
 
 const IS_DEV = !app.isPackaged
 const IS_SMOKE = process.argv.includes('--smoke')
@@ -823,6 +824,24 @@ async function probeLanHost() {
   return report
 }
 
+/** 把本地 PDF 用离屏窗口渲染成 png 预览（无合成表面环境下截图的替代证据） */
+async function previewPdf(pdfPath) {
+  const target = pdfPath.replace(/\.pdf$/, '.png')
+  const viewer = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true } })
+  try {
+    await viewer.loadFile(pdfPath)
+    await sleep(800)
+    const shot = await viewer.webContents.capturePage()
+    if (shot.isEmpty()) return null
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(target, shot.toPNG())
+    // 预览图只作为人眼证据；可断言的口径是页面 innerText（见 settings-probe 的 text）
+    return { png: join('smoke', target.split('/').pop()) }
+  } finally {
+    viewer.destroy()
+  }
+}
+
 async function runSmoke(window, status) {
   const { writeFile } = await import('node:fs/promises')
   mkdirSync(paths.smokeDir, { recursive: true })
@@ -870,9 +889,35 @@ async function runSmoke(window, status) {
           !biyou.localBuildFallback,
       )
       if (!report.dshView.biyouOk) report.ok = false
-      // 本地模型插件的 browser half 也必须进 roster；页面渲染由设置页人工验收。
+      // 本地模型插件的 browser half 也必须进 roster；页面渲染由设置页探针断言。
       report.dshView.localModelsOk = Boolean(biyou?.localModelsInBoot)
       if (!report.dshView.localModelsOk) report.ok = false
+      // 设置页图形验收：真的走「账号菜单 → 设置 → 内置插件 → 本地模型」，断言页面与三张卡片上屏。
+      // 截图和 dsh.png 一样可能因无合成表面失败（沙箱 / CI），退回 printToPDF 留证。
+      report.dshView.localModelsSettings = await probeLocalModelsSettings(dshView, async () => {
+        const artifacts = { shot: null, pdf: null }
+        try {
+          const shot = await dshView.webContents.capturePage()
+          await writeFile(join(paths.smokeDir, 'settings-local-models.png'), shot.toPNG())
+          artifacts.shot = join('smoke', 'settings-local-models.png')
+        } catch (error) {
+          report.dshView.settingsCaptureError = error.message
+        }
+        if (!artifacts.shot) {
+          const pdf = await dshView.webContents.printToPDF({ printBackground: true })
+          const pdfPath = join(paths.smokeDir, 'settings-local-models.pdf')
+          await writeFile(pdfPath, pdf)
+          artifacts.pdf = join('smoke', 'settings-local-models.pdf')
+          // PDF 默认 A4 分页，人眼验收不方便；再截一张它的预览图（同样是证据，失败不影响判定）
+          const preview = await previewPdf(pdfPath).catch((error) => {
+            log(`[smoke] PDF 预览图失败：${error.message}`)
+            return null
+          })
+          artifacts.preview = preview?.png ?? null
+        }
+        return artifacts
+      })
+      if (!report.dshView.localModelsSettings.ok) report.ok = false
     }
 
     report.shell = await probeShellUi(window)

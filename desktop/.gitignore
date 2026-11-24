@@ -19,3 +19,7 @@ runtime/home/.credentials.yaml.lock*
 runtime/home/storages/
 runtime/home/settings.yaml
 runtime/home/logs/
+
+# ---- profile 三方合并基线（userData 侧状态，永不入库） ----
+# 若有人误用仓库 profile 跑 dsh，provision 会写下这份基线；它是运行时状态不是模板。
+runtime/home/profiles/*/.biyou-baseline/

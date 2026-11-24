@@ -127,3 +127,67 @@ test('真实 node_modules 目录被尊重：不被链接替换', () => {
     teardown(root)
   }
 })
+
+test('dsh 追加的 patch 条目：重启保留，不被模板覆盖冲掉', () => {
+  // 回归：dsh 把「预览版说明已确认」写进 cordis.patch.yml（ui-settings-general），
+  // 旧的整文件覆盖会让它每次启动都丢失 → 每次开机重弹预览版说明。
+  const { root, runtimeRoot } = setup()
+  try {
+    const userData = join(root, 'userData')
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    const patch = join(userData, 'dsh', 'profiles', 'biyou', 'cordis.patch.yml')
+    const added = '- id: ui-settings-general\n  name: "@deepseek-ai/dsh-client-ui-settings-general"\n  config:\n    welcomeNoticeVersion: 2026-09-28.1\n'
+    writeFileSync(patch, readFileSync(patch, 'utf8') + added)
+
+    const r = provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    const content = readFileSync(patch, 'utf8')
+    assert.equal(r.changed, false, '已经合并过的内容不应再写盘')
+    assert.match(content, /welcomeNoticeVersion: 2026-09-28\.1/)
+    assert.deepEqual(r.merged, [{ name: 'cordis.patch.yml', added: ['ui-settings-general'] }])
+
+    // 幂等：再启动一次结果不变
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    assert.equal(readFileSync(patch, 'utf8'), content)
+  } finally {
+    teardown(root)
+  }
+})
+
+test('模板行仍以模板为准：用户副本里被改坏的模板条目会被覆盖回去', () => {
+  const { root, runtimeRoot } = setup()
+  try {
+    const userData = join(root, 'userData')
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    const patch = join(userData, 'dsh', 'profiles', 'biyou', 'cordis.patch.yml')
+    // 既改坏了模板行，又追加了上游条目
+    writeFileSync(
+      patch,
+      '- id: ui-brand-official\n  disabled: true\n- id: ui-settings-general\n  config:\n    welcomeNoticeVersion: 2026-09-28.1\n',
+    )
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    const content = readFileSync(patch, 'utf8')
+    assert.match(content, /- id: ui-brand-official\n  disabled: false/)
+    assert.doesNotMatch(content, /disabled: true/)
+    assert.match(content, /welcomeNoticeVersion/)
+  } finally {
+    teardown(root)
+  }
+})
+
+test('模板删掉的条目不再保留（尊重模板删除）', () => {
+  const { root, runtimeRoot, source } = setup()
+  try {
+    const userData = join(root, 'userData')
+    writeFileSync(join(source, 'cordis.patch.yml'), '- id: ui-brand-official\n  disabled: false\n- id: legacy-row\n  config: {}\n')
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    const patch = join(userData, 'dsh', 'profiles', 'biyou', 'cordis.patch.yml')
+    assert.match(readFileSync(patch, 'utf8'), /legacy-row/)
+
+    // 仓库里删掉这一行
+    writeFileSync(join(source, 'cordis.patch.yml'), '- id: ui-brand-official\n  disabled: false\n')
+    provisionProfile({ userDataDir: userData, profile: 'biyou', runtimeRoot })
+    assert.doesNotMatch(readFileSync(patch, 'utf8'), /legacy-row/)
+  } finally {
+    teardown(root)
+  }
+})

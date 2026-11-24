@@ -238,13 +238,28 @@ officialMark: true, officialWordmark: true, localBuildFallback: false }`。
 `inBoot` 证明进了 `window.__DSH_BOOT__`（browser roster），`pill` 证明状态 occupant
 真的渲染上屏；`brandMarkCount: 0` 与 `brandName: null` 证明碧游宫没有占用品牌位，
 后四项共同守住 deepseek 官方品牌真的上屏、没有落回「DSH 本地构建」fallback。
-`dshView.localModelsOk=true` 证明本地模型插件的 browser half 也进了 roster
-（设置页具体渲染仍需人工看一次）。
+`dshView.localModelsOk=true` 证明本地模型插件的 browser half 也进了 roster。
+
+**设置页渲染由 `dshView.localModelsSettings.ok` 断言**（2026-11-25 起自动化，不再靠人工看）：
+冒烟会真的在 dsh 页面里走一遍
+「预览版说明（新 DSH_HOME 才弹）→ 账号菜单 → 设置 → 内置插件 → 本地模型」，
+然后校验页面节点 `[data-biyou="local-models"]` 的 `data-state="ready"`、`data-models > 0`、
+三张卡片（`运行时 / 模型 / 服务状态`）都在，且可见文本里同时出现标题、`模型（N/M 可服务）`
+与两个分区名——防「节点在 DOM 里但内容为空」的假通过。
+
+截图与 `dsh.png` 同样可能因无合成表面失败（沙箱 / CI）：失败时改用 `printToPDF` 落
+`smoke/settings-local-models.pdf`，再用离屏窗口渲染 `smoke/settings-local-models.png` 作为人眼证据。
 
 ### 本地模型插件（`packages/biyou-local-models`）
 
-设置页入口：**设置 → 插件 → 本地模型**（slot `settings.plugins.tab`，id
-`biyou.local-models`）。Host half 与 Browser half 装在同一个 Cordis row 里：
+设置页入口：**账号菜单（侧栏底部「更多」）→ 设置 → 内置插件 → 本地模型**（slot
+`settings.plugins.tab`，id `biyou.local-models`）。
+
+> rc.5 的 web 壳没有独立的「设置」按钮，`settings.open` 快捷键在这个壳里也没注册；
+> 入口只收在账号菜单里（显示为「设置 ⌥⌘,」）。侧栏那个「插件」是插件管理面板，
+> 不是设置弹层——2026-11-25 做设置页自动化验收时踩过，别再按 aria-label 猜。
+
+Host half 与 Browser half 装在同一个 Cordis row 里：
 
 ```text
 Host half（lib/index.js）
@@ -349,6 +364,20 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 `cordis.yml` / `cordis.patch.yml` / `pnpm-workspace.yaml` 同步到 userData，
 `node_modules` 用符号链接指回模板，避免每次启动复制上百 MB。
 
+**`cordis.patch.yml` 例外，走三方合并**（`electron/dsh/patch-merge.js`）：dsh 自己也会往这份
+patch 里写状态——首次确认「预览版说明」会追加 `- id: ui-settings-general` +
+`config.welcomeNoticeVersion`。整文件覆盖会把它冲掉，表现为**每次启动都重新弹预览版说明**
+（2026-11-25 发现并修复）。合并规则：
+
+| 条目 | 结果 |
+|---|---|
+| 模板里有 | 以模板为准（改仓库立刻生效，被改坏的状态仍会被覆盖回去） |
+| 模板没有、上次基线也没有（dsh 追加） | 保留，不删 |
+| 模板删掉、基线里有 | 跟着删（尊重模板删除） |
+
+基线原文存在 `<profileDir>/.biyou-baseline/cordis.patch.yml`，每次同步后更新。
+`test:s7` 里 3 个用例锁住这套规则（追加保留 + 幂等、模板行覆盖、模板删除生效）。
+
 环境变量（调试用）：
 
 | 变量 | 作用 |
@@ -373,9 +402,10 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 | `npm run smoke` | Electron 壳冒烟：截图 + 报告写到 `<userData>/smoke/` |
 | `npm run smoke:quit` | 验证「关窗 → 清理 dsh 子进程 → 无残留」 |
 | `npm run test:lan` | 联阵服务集成测试（HTTP/UDP/SSE/租约） |
-| `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建） |
+| `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建 / patch 三方合并） |
 | `npm run icon` | 重新生成图标占位 |
 | `scripts/patch-electron-name.mjs` | 开发态把 Electron.app 的 bundle 名改成「碧游宫」（dev 启动器自动调用，幂等） |
+| `scripts/settings-probe.mjs` | 设置页图形验收探针（冒烟自动调用）：走账号菜单 → 设置 → 内置插件 → 本地模型并断言渲染 |
 
 启动器 `scripts/dev.mjs` 会剔除 `ELECTRON_RUN_AS_NODE` 与 `NODE_OPTIONS` 再拉起 Electron：
 

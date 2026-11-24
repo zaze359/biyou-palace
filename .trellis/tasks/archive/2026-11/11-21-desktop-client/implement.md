@@ -377,3 +377,39 @@ S7：健壮性与退出（异常恢复、错误路径、日志脱敏、无残留
 2. 打包后 GUI 启动冒烟：需真实桌面环境人工验收（双击 `.app` → dsh 就绪 / 双插件上屏）。
 3. 双端打包 CI 矩阵、校验和一致性、Windows 真机验证 → 已交接 `11-21-client-packaging`。
 4. 本地模型插件 Windows 真机验证 + 设置页截图验收 → 归 `11-22-local-models-plugin` 待补项。
+
+### 收尾流水线 · 设置页自动化验收 + patch 状态丢失修复（2026-11-25）
+
+任务归档后再推进的两项「收尾」工作：把原先只能人工看的设置页变成可复跑断言，并修掉过程中暴露的一个真实 bug。
+
+**1. 设置页图形验收自动化（`scripts/settings-probe.mjs`）**
+
+- 冒烟新增 `dshView.localModelsSettings`：真的在 dsh 页面里点开设置并切到本地模型页，不再靠人工截图。
+- 进入路径靠实测确定，三处「猜错」都已记录在探针注释里：
+  - 新 DSH_HOME 首启先弹「预览版说明」，必须先点「继续」；
+  - 壳里**没有**独立的「设置」按钮，`settings.open` 快捷键也未注册——设置入口在侧栏底部
+    「账号菜单 → 设置（⌥⌘,）」；侧栏那个「插件」是插件管理面板，不是设置弹层；
+  - tab 的稳定标识是 `id` 后缀 `-tab-biyou.local-models`，按文字找容易受语言切换影响。
+- 判定口径：页面 `data-state="ready"`、`data-models > 0`、三张卡片齐全、可见文本里同时出现
+  标题 / `模型（N/M 可服务）` / 两个分区名（防「节点在 DOM 里但内容为空」假通过）。
+- 证据：无合成表面环境（本沙箱 / CI）`capturePage` 失败时退到 `printToPDF`，再用离屏窗口渲染
+  `smoke/settings-local-models.png` 作为人眼证据。
+- 为了让断言有稳定锚点，本地模型插件页面补了 `data-biyou="local-models"` 的 `data-state` /
+  `data-models`，以及三张卡片的 `data-biyou-section`。
+
+**2. bug：每次启动都重弹「预览版说明」**
+
+- 现象：同一个 DSH_HOME 连续两次冒烟，第二次仍报告 `welcome.present=true`。
+- 根因：dsh 把「已知晓」写进 profile 的 `cordis.patch.yml`（追加 `- id: ui-settings-general`
+  + `config.welcomeNoticeVersion`），而 `provisionProfile` 每次启动都用仓库模板整文件覆盖——
+  用户状态被冲掉，于是每次都当首启。同一个机制也会冲掉 dsh 后续写入的任何 patch 状态。
+- 修法：新增 `electron/dsh/patch-merge.js` 做**按 id 的三方合并**（模板 + 用户副本 + 上次基线）：
+  模板行以模板为准；模板与基线都没有的条目视为 dsh 追加并保留；模板删掉的条目跟着删。
+  基线存 `<profileDir>/.biyou-baseline/cordis.patch.yml`。
+- 单测：`test:s7` 增 3 例（追加保留 + 幂等、模板行覆盖、模板删除生效），`provision.test.mjs` 9/9。
+- 实测：同一 DSH_HOME 连续两次冒烟，第二次 `welcome.present=false`，patch 文件字节稳定，
+  两次 `report.ok=true`。
+
+回归（2026-11-25）：`check` 通过；`test:s7` 13/13；`test:lan` 9/9；本地模型单测 12/12 + 集成 1/1；
+`test:build` 14/14；`smoke:dsh` 8/8（需 `BIYOU_USER_DATA=/tmp/...`）；`npm run smoke`
+`ok=true`（biyouOk / localModelsOk / localModelsSettings.ok / shell / lan 全绿）。

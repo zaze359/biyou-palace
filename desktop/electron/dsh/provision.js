@@ -9,9 +9,19 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { profileSourceDir } from '../paths.js'
+import { mergePatch } from './patch-merge.js'
 
 /** profile 里由本仓库管理的文件；node_modules 单独链接 */
 const PROFILE_FILES = ['package.json', 'cordis.yml', 'cordis.patch.yml', 'pnpm-workspace.yaml']
+/**
+ * 三方合并的文件：dsh 自己也会往里写状态（如 ui-settings-general 的
+ * welcomeNoticeVersion），整文件覆盖会冲掉，见 patch-merge.js。
+ */
+const MERGED_FILES = new Set(['cordis.patch.yml'])
+/** 上次同步时写下的模板原文，用于判断哪些条目是 dsh 追加的 */
+function baselineFile(profileDir, name) {
+  return join(profileDir, '.biyou-baseline', name)
+}
 
 function writeIfChanged(file, content) {
   if (existsSync(file) && readFileSync(file, 'utf8') === content) return false
@@ -53,7 +63,7 @@ function isBrokenLink(path) {
 
 /**
  * @param {{ userDataDir: string, profile: string, runtimeRoot?: string }} options
- * @returns {{ dshHome: string, profileDir: string, sourceDir: string, dshBin: string, changed: boolean, dshVersion: string }}
+ * @returns {{ dshHome: string, profileDir: string, sourceDir: string, dshBin: string, changed: boolean, dshVersion: string, merged: {name: string, added: string[]}[] }}
  */
 export function provisionProfile({ userDataDir, profile, runtimeRoot }) {
   const sourceDir = runtimeRoot
@@ -67,10 +77,24 @@ export function provisionProfile({ userDataDir, profile, runtimeRoot }) {
 
   mkdirSync(profileDir, { recursive: true })
   let changed = false
+  const merged = []
   for (const name of PROFILE_FILES) {
     const sourceFile = join(sourceDir, name)
     if (!existsSync(sourceFile)) continue
-    changed = writeIfChanged(join(profileDir, name), readFileSync(sourceFile, 'utf8')) || changed
+    const target = join(profileDir, name)
+    const template = readFileSync(sourceFile, 'utf8')
+    if (!MERGED_FILES.has(name)) {
+      changed = writeIfChanged(target, template) || changed
+      continue
+    }
+    const current = existsSync(target) ? readFileSync(target, 'utf8') : null
+    const baselinePath = baselineFile(profileDir, name)
+    const baseline = existsSync(baselinePath) ? readFileSync(baselinePath, 'utf8') : null
+    const result = mergePatch({ template, current, baseline })
+    changed = writeIfChanged(target, result.content) || changed
+    merged.push({ name, added: result.added })
+    // 基线永远写模板原文：下次就能分辨「模板新增/删除」与「dsh 追加」
+    writeIfChanged(baselinePath, template)
   }
   changed = ensureNodeModulesLink(profileDir, join(sourceDir, 'node_modules')) || changed
 
@@ -81,5 +105,14 @@ export function provisionProfile({ userDataDir, profile, runtimeRoot }) {
 
   const manifest = JSON.parse(readFileSync(join(profileDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'))
 
-  return { dshHome: join(userDataDir, 'dsh'), profileDir, sourceDir, dshBin, changed, dshVersion: manifest.version }
+  return {
+    dshHome: join(userDataDir, 'dsh'),
+    profileDir,
+    sourceDir,
+    dshBin,
+    changed,
+    dshVersion: manifest.version,
+    /** 合并型文件里保留下来的用户/上游条目 id（便于日志与排查） */
+    merged,
+  }
 }

@@ -235,7 +235,7 @@ window.__ModuleLoader__.load({
       const active = runtime.active;
       return h(
         "section",
-        { style: styles.card },
+        { style: styles.card, "data-biyou-section": "runtime" },
         h(
           "div",
           { style: styles.cardTitle },
@@ -376,7 +376,7 @@ window.__ModuleLoader__.load({
       const models = status.catalog.models || [];
       return h(
         "section",
-        { style: styles.card },
+        { style: styles.card, "data-biyou-section": "models" },
         h("div", { style: styles.cardTitle }, h("span", null, `模型（${models.filter((model) => model.servable).length}/${models.length} 可服务）`)),
         models.length === 0 ? h("div", { style: styles.meta }, "目录为空") : models.map((model) => h(ModelRow, { key: model.id, model, busy, run })),
         h(
@@ -426,7 +426,7 @@ window.__ModuleLoader__.load({
       }[server.state] || server.state;
       return h(
         "section",
-        { style: styles.card },
+        { style: styles.card, "data-biyou-section": "server" },
         h(
           "div",
           { style: styles.cardTitle },
@@ -497,7 +497,7 @@ window.__ModuleLoader__.load({
       if (!status) {
         return h(
           "div",
-          { style: styles.page, "data-biyou": "local-models" },
+          { style: styles.page, "data-biyou": "local-models", "data-state": error ? "error" : "loading" },
           h("div", { style: styles.header }, h("h2", { style: styles.title }, "本地模型"), h("p", { style: styles.subtitle }, "正在读取本地模型状态…")),
           error ? h("div", { style: styles.error }, error) : null,
         );
@@ -505,7 +505,12 @@ window.__ModuleLoader__.load({
 
       return h(
         "div",
-        { style: styles.page, "data-biyou": "local-models" },
+        {
+          style: styles.page,
+          "data-biyou": "local-models",
+          "data-state": "ready",
+          "data-models": status.catalog.models.length,
+        },
         h(
           "div",
           { style: styles.header },
