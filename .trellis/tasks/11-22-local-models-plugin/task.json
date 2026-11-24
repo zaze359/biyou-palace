@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "11-21-desktop-client",
+  "parent": "11-21-biyou-superagent",
   "relatedFiles": [
     "desktop/packages/biyou-local-models/lib/index.js",
     "desktop/packages/biyou-local-models/lib/client.js",

@@ -22,9 +22,9 @@
     "11-21-agent-contracts",
     "11-21-taskboard-cost",
     "11-21-lan-formation",
-    "11-21-desktop-client",
     "11-21-mobile-client",
-    "11-21-client-packaging"
+    "11-21-client-packaging",
+    "11-22-local-models-plugin"
   ],
   "parent": "10-13-biyou-v1-blueprint",
   "relatedFiles": [],
