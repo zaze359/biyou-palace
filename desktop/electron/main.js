@@ -562,12 +562,17 @@ async function probeShellUi(window) {
     const panel = document.getElementById('state-lan')
     const form = document.getElementById('lan-form')
     const chip = document.getElementById('lan-pill')
+    // D5：壳导航只允许客户端本体入口，业务面板不得以壳导航名义存在
+    const entries = Array.from(document.querySelectorAll('.nav-item')).map((node) => node.dataset.entry)
     return {
       nav: Boolean(nav),
       panel: Boolean(panel),
       form: Boolean(form),
       chip: Boolean(chip),
       chipText: chip ? chip.textContent.trim() : null,
+      navEntries: entries,
+      navCount: entries.length,
+      deferredNav: entries.filter((entry) => entry !== 'dialog' && entry !== 'lan'),
     }
   })()`)
 
@@ -689,6 +694,8 @@ async function probeShellUi(window) {
         info.form &&
         info.chip &&
         info.chipText === '单机' &&
+        info.navCount === 2 &&
+        info.deferredNav.length === 0 &&
         ipcState === 'standalone' &&
         dshHidden &&
         lanVisible &&

@@ -321,14 +321,13 @@ els.retry.addEventListener('click', async () => {
   if (status) renderDsh(status)
 })
 
+// 壳导航只承载客户端本体入口（对话 = dsh 视图、联阵 = 联阵页）。
+// 业务面板（观星台/功德殿/藏经阁）按归属标准归 dsh 插件 slot，不在这里开导航位；
+// 出现未知 entry 直接忽略，不再弹「后置阶段交付」占位提示。
 for (const item of document.querySelectorAll('.nav-item')) {
   item.addEventListener('click', () => {
     const entry = item.dataset.entry
-    if (entry === 'dialog' || entry === 'lan') {
-      activateView(entry)
-      return
-    }
-    toast(`${item.textContent ?? entry}：后置阶段交付`)
+    if (entry === 'dialog' || entry === 'lan') activateView(entry)
   })
 }
 

@@ -14,12 +14,11 @@
       <!-- 顶栏左上角留空：品牌由 dsh 侧栏的 deepseek 官方字标承载，这里不重复显示 -->
       <div class="brand" aria-hidden="true"></div>
 
-      <nav class="nav" aria-label="主导航">
+      <!-- D5：壳只保留客户端本体入口。观星台/功德殿/藏经阁属 dsh 插件 slot 的业务，
+           单机首版不进壳；要恢复须先换成插件 slot 承载，不再以壳导航名义存在。 -->
+      <nav class="nav" aria-label="主导航" data-client-owned="2">
         <button class="nav-item is-active" data-entry="dialog">对话</button>
         <button class="nav-item" data-entry="lan">联阵</button>
-        <button class="nav-item" data-entry="observatory">观星台</button>
-        <button class="nav-item" data-entry="hall">功德殿</button>
-        <button class="nav-item" data-entry="library">藏经阁</button>
       </nav>
 
       <div class="actions">

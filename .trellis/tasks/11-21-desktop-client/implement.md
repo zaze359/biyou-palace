@@ -340,9 +340,40 @@ S7：健壮性与退出（异常恢复、错误路径、日志脱敏、无残留
 
 重新引入任务外壳的触发条件见 `design.md`「单机首版精简为纯 dsh」。
 
+### D5 · 自建壳撤场 · 已完成（2026-11-24）
+
+按 design.md「归属与交互边界」的判断标准逐项判定壳导航：
+
+> **要进 dsh 界面或能力上下文 → dsh 插件；只管开应用 / 管进程 / 管联阵 → 客户端本体。**
+
+| 原导航项 | 判定 | 处置 |
+|---|---|---|
+| 对话 | 客户端本体（承载 dsh `WebContentsView`） | 保留 |
+| 联阵 | 客户端本体（`FormationHost` 在主进程） | 保留 |
+| 观星台 / 功德殿 / 藏经阁 | 业务面板，属 dsh slot；且此前只是点开会弹「后置阶段交付」的占位 | 从壳移除，不留占位 |
+
+落地：
+
+- `ui/shell/index.html`：导航只剩 `dialog` / `lan` 两项，`<nav data-client-owned="2">` 标注归属；
+  注释写明后置面板要恢复必须先换成插件 slot 承载。
+- `ui/shell/shell.js`：点击处理只认 `dialog` / `lan`，未知 entry 直接忽略；
+  删除「后置阶段交付」toast 分支，壳里不再有任何业务占位。
+- `electron/main.js` `probeShellUi()`：新增 `navEntries` / `navCount` / `deferredNav` 三项观测，
+  并把 `navCount === 2 && deferredNav.length === 0` 纳入 `shell.ok`，防止后置入口悄悄回到壳里。
+
+实测（`BIYOU_NO_SANDBOX=1 BIYOU_USER_DATA=/tmp/biyou-d5-smoke npm run smoke`）：
+
+- `report.ok=true`；`shell={navEntries:["dialog","lan"],navCount:2,deferredNav:[],chipText:"单机",
+  dshHidden:true,lanVisible:true,uiOpened:"hosting",memberRows:1,kickButtons:1,kicked:true,uiStopped:true,dshShown:true,ok:true}`。
+- `dshView.biyouOk=true`、`localModelsOk=true`、`lan.ok=true`，联阵全链路无回归。
+- `npm run check` 通过；`test:s7` 10/10 通过。
+- 顶栏像素扫描：导航区只有两个有墨区段（对话 / 联阵），无残留按钮。
+- 沙箱限制：直接跑 `npm run smoke` 会因 GPU 进程 `sandbox initialization failed` 被 SIGTRAP 终止，
+  需 `BIYOU_NO_SANDBOX=1`（与此前 S8 记录一致，与本次改动无关）。
+
 ### 下一步（按精简后范围）
 
-1. D2 收尾：冒烟补品牌替换断言，状态 pill 接 dsh 运行状态。
-2. S2：确认 dsh 的 Ollama provider 配置方式与模型目录展示。
-3. S5：按 `lan-formation-contract.md` 用 Node 实现开阵/寻阵/入阵。
-4. S7/S8：进程清理、错误路径、macOS 未签名 `.app` 与 Windows 构建脚本。
+1. ~~D2 收尾~~、~~S2~~、~~S5~~、~~S7/S8~~、~~D5~~ 均已完成。
+2. 打包后 GUI 启动冒烟：需真实桌面环境人工验收（双击 `.app` → dsh 就绪 / 双插件上屏）。
+3. 双端打包 CI 矩阵、校验和一致性、Windows 真机验证 → 已交接 `11-21-client-packaging`。
+4. 本地模型插件 Windows 真机验证 + 设置页截图验收 → 归 `11-22-local-models-plugin` 待补项。

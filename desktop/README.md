@@ -177,9 +177,14 @@ dsh 官方插件，是碧游宫基于 dsh 契约编写、挂进自己 profile �
 正好逼着业务能力走 dsh 契约。
 
 已知边界：联阵 `FormationHost` 在主进程，dsh 插件不感知阵况——要让观星台显示联阵状态，
-须新开通道（Host half 暴露 service，或客户端推 snapshot）。自建壳 `ui/shell` 里的
-观星台 / 功德殿 / 藏经阁导航仍走 Electron IPC（非插件），D5 撤场时按上述标准逐项判定：
-搬进 slot，或明确划为客户端本体，不再以插件名义存在。
+须新开通道（Host half 暴露 service，或客户端推 snapshot）。
+
+**D5 已撤场（2026-11-24）**：自建壳顶栏导航只剩「对话 / 联阵」两项，都是客户端本体
+（对话 = 承载 dsh 视图、联阵 = 联阵页）。原「观星台 / 功德殿 / 藏经阁」三个导航是
+点开只弹「后置阶段交付」的占位，按归属标准属于要进 dsh 界面能力的业务，一律归
+dsh 插件 slot，不再以壳导航名义存在；`shell.js` 对未知 entry 直接忽略，不再弹占位提示。
+冒烟 `report.shell.navEntries` 锁定为 `["dialog","lan"]`、`deferredNav` 为空数组，
+防止后置入口悄悄回到壳里。
 
 完整论证见 `.trellis/tasks/11-21-desktop-client/design.md` 文末「归属与交互边界」。
 
@@ -425,10 +430,11 @@ Contents/Resources/
 - [x] 冒烟可复现：`smoke:dsh` 全绿、`smoke` 出截图/报告、`smoke:quit` 无残留进程
 - [x] S5 联阵服务：默认不监听；开放/闭阵、UDP 发现、心跳租约、踢人、散阵、SSE
 - [x] S6 开阵页 / 成员列表 / 踢人/散阵 / 单机/阵眼状态条
-- [x] S7 健壮性：日志脱敏、崩溃自动恢复（≤2 次）、无残留进程；`test:s7` 4/4
+- [x] S7 健壮性：日志脱敏、崩溃自动恢复（≤2 次）、无残留进程；`test:s7` 10/10
 - [x] S8 打包：macOS `.app` + `.zip` 构建成功、资源布局与校验和清单核对通过（Windows NSIS 脚本就绪，CI 产物待 client-packaging）
+- [x] D5 自建壳撤场：壳导航只保留客户端本体「对话 / 联阵」，后置业务面板从壳里移除
 - [ ] 打包后 GUI 启动冒烟（需真实桌面环境人工验收；本沙箱 codesign/LaunchServices 限制无法完成）
-- [ ] 观星台 / 功德殿 → 后置
+- [ ] 观星台 / 功德殿 → 后置（届时以 dsh 插件 slot 承载，不进壳）
 
 ## 八、已知限制
 
