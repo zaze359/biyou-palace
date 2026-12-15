@@ -1236,6 +1236,60 @@ test('预算：按价格表评估 token 与成本，缺价则标 unknown', { tim
   }
 })
 
+test('师门令：创建即签发不可变授权，到期自动收口', { timeout: 30_000 }, async () => {
+  const { host, base, roomId, hostToken } = await startHost()
+  try {
+    const worker = await join(base, roomId, 'mandate', agent({ skills: ['chat'], max_concurrency: 3 }))
+    const created = await createTask(base, hostToken, {
+      title: '带师门令的任务',
+      kind: 'workspace',
+      tier: 4,
+      risk: 'rushi',
+      execution: { host_member_id: worker.memberId, paths: ['/tmp/proj'] },
+      required_tools: ['write_file'],
+      assign_to: worker.memberId,
+    })
+    const ticket = created.body.ticket
+    assert.ok(ticket.mandate?.mandate_id?.startsWith('mdt-'), '应签发师门令')
+    assert.equal(ticket.mandate.scope.tier_max, 4)
+    assert.equal(ticket.mandate.scope.risk_max, 'rushi')
+    assert.deepEqual(ticket.mandate.scope.tools, ['write_file'])
+    assert.deepEqual(ticket.mandate.scope.data_boundary.paths, ['/tmp/proj'])
+    assert.equal(ticket.mandate.scope.data_boundary.external_send, false)
+    assert.ok(Date.parse(ticket.mandate.expires_at) > Date.now())
+
+    const bad = await createTask(base, hostToken, {
+      title: '非法师门令',
+      kind: 'inference',
+      mandate: { expires_at: new Date(Date.now() - 1_000).toISOString() },
+    })
+    assert.equal(bad.status, 400)
+    assert.equal(bad.body.error.code, 'invalid_mandate')
+
+    const shortLived = await createTask(base, hostToken, {
+      title: '短命师门令',
+      kind: 'inference',
+      mandate: { expires_at: new Date(Date.now() + 300).toISOString() },
+      assign_to: worker.memberId,
+    })
+    const ticketId = shortLived.body.ticket.ticket_id
+    const failed = await waitFor(async () => {
+      const board = await call(base, 'GET', '/lan/v1/board', { hostToken })
+      const item = board.body.board.tickets.find((entry) => entry.ticket_id === ticketId)
+      return item?.status === 'failed' ? item : null
+    }, 6_000)
+    assert.ok(failed, '师门令到期应收口')
+    assert.equal(failed.result.decision, 'mandate_expired')
+
+    const history = await call(base, 'GET', '/lan/v1/history', { hostToken })
+    const record = history.body.history.records.find((item) => item.ticket_id === ticketId)
+    assert.equal(record.reason, 'mandate_expired')
+    assert.ok(record.mandate_id?.startsWith('mdt-'), '历史应记录师门令 id')
+  } finally {
+    await host.stop()
+  }
+})
+
 test('护道复核：洪阶与破阵要两次确认才结道果', { timeout: 30_000 }, async () => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'biyou-guard-'))
   let first = null

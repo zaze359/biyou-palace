@@ -307,6 +307,34 @@ export class TaskBoard {
     }
     const parsedDeadline = rawDeadline || null
 
+    // 师门令：本次授权的不可变快照（范围 / 法宝 / 数据边界 / 到期）。
+    const rawMandate = isPlainObject(input.mandate) ? input.mandate : {}
+    const mandateExpiresRaw = optionalText(rawMandate.expires_at, 'mandate.expires_at', 64)
+    const mandateExpiresMs = mandateExpiresRaw ? Date.parse(mandateExpiresRaw) : now + 24 * 60 * 60 * 1000
+    if (!Number.isFinite(mandateExpiresMs) || mandateExpiresMs <= now) {
+      throw new BoardError(400, 'invalid_mandate', 'mandate.expires_at 必须是未来的 RFC 3339 时间')
+    }
+    const requiredSkills = stringList(input.required_skills, 'required_skills')
+    const requiredTools = stringList(input.required_tools, 'required_tools')
+    const mandate = {
+      mandate_id: newId('mdt'),
+      scope: {
+        tier_max: tier,
+        risk_max: risk,
+        skills: [...requiredSkills],
+        tools: [...requiredTools],
+        data_boundary: {
+          paths,
+          network: ['lan'],
+          external_send: risk === 'chuandao',
+        },
+      },
+      budget: isPlainObject(input.budget) ? { ...input.budget } : {},
+      issued_by: 'router',
+      issued_at: utcNowIso(now),
+      expires_at: utcNowIso(mandateExpiresMs),
+    }
+
     // 可选的护道复核人：必须在阵中，且道行够本任务品阶。
     const reviewerMemberId =
       typeof input.reviewer_member_id === 'string' && input.reviewer_member_id.trim()
@@ -337,9 +365,10 @@ export class TaskBoard {
       tier,
       threadId: optionalText(input.thread_id, 'thread_id', 64) || null,
       triggerId: optionalText(input.trigger_id, 'trigger_id', 64) || null,
-      requiredSkills: stringList(input.required_skills, 'required_skills'),
-      requiredTools: stringList(input.required_tools, 'required_tools'),
+      requiredSkills,
+      requiredTools,
       dependsOn,
+      mandate,
       reviewerMemberId,
       desiredAssignee: typeof input.assign_to === 'string' && input.assign_to.trim() ? input.assign_to.trim() : null,
       execution: {
@@ -406,6 +435,13 @@ export class TaskBoard {
       }
     }
     return best?.memberId ?? null
+  }
+
+  #requireMandate(ticket, now = this.clock()) {
+    const expiresAt = Date.parse(ticket.mandate?.expires_at ?? '')
+    if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+      throw new BoardError(409, 'mandate_expired', '师门令已过期，需要重新签发')
+    }
   }
 
   #priceFor(usage) {
@@ -516,6 +552,7 @@ export class TaskBoard {
   /** 阵眼定向派差。 */
   offer(ticketId, memberId, { now = this.clock() } = {}) {
     const ticket = this.requireTicket(ticketId)
+    this.#requireMandate(ticket, now)
     if (ticket.status !== 'pending') {
       throw new BoardError(409, 'ticket_not_offerable', `任务当前为 ${ticket.status}，只有 pending 可派差`)
     }
@@ -534,6 +571,7 @@ export class TaskBoard {
   /** 悬赏认领：先到先得，服务端单线程，天然互斥。 */
   claim(ticketId, member, { now = this.clock() } = {}) {
     const ticket = this.requireTicket(ticketId)
+    this.#requireMandate(ticket, now)
     if (ticket.status !== 'pending') {
       throw new BoardError(409, 'ticket_not_claimable', `任务当前为 ${ticket.status}，只有 pending 可认领`)
     }
@@ -1183,6 +1221,7 @@ export class TaskBoard {
       finished_at: ticket.result?.at ?? utcNowIso(this.clock()),
       reports: reports.slice(-MAX_HISTORY_REPORTS),
       reviewer: ticket.result?.reviewer ?? null,
+      mandate_id: ticket.mandate?.mandate_id ?? null,
     }
     ticket.historyId = record.history_id
     this.historyRecords.push(record)
@@ -1243,36 +1282,42 @@ export class TaskBoard {
   expireDeadlines(now = this.clock()) {
     let changed = 0
     for (const ticket of this.tickets.values()) {
-      if (!ticket.deadlineAt) continue
       if (!['pending', 'offered', 'accepted', 'running', 'blocked'].includes(ticket.status)) continue
-      const at = Date.parse(ticket.deadlineAt)
+      const deadlineMs = Date.parse(ticket.deadlineAt ?? '')
+      const mandateMs = Date.parse(ticket.mandate?.expires_at ?? '')
+      const candidates = [deadlineMs, mandateMs].filter((value) => Number.isFinite(value))
+      if (candidates.length === 0) continue
+      const at = Math.min(...candidates)
       if (!Number.isFinite(at) || at > now) continue
+      const byMandate = Number.isFinite(mandateMs) && mandateMs <= at
 
       const assignment = this.currentAssignment(ticket)
       if (assignment && ACTIVE_ASSIGNMENT.has(assignment.status)) {
         assignment.status = 'interrupted'
-        assignment.interruptReason = 'deadline'
+        assignment.interruptReason = byMandate ? 'mandate_expired' : 'deadline'
         assignment.settledAt = utcNowIso(now)
         this.room.publish(assignment.memberId, {
           type: 'task.canceled',
           data: {
             ticket_id: ticket.ticketId,
             assignment_id: assignment.assignmentId,
-            reason: 'deadline',
+            reason: byMandate ? 'mandate_expired' : 'deadline',
           },
         })
       }
       ticket.status = 'failed'
       ticket.currentAssignmentId = null
       ticket.result = {
-        decision: 'deadline_exceeded',
-        note: `已超过截止时间 ${ticket.deadlineAt}`,
+        decision: byMandate ? 'mandate_expired' : 'deadline_exceeded',
+        note: byMandate
+          ? `师门令已过期（${ticket.mandate.expires_at}）`
+          : `已超过截止时间 ${ticket.deadlineAt}`,
         at: utcNowIso(now),
       }
       ticket.revision += 1
       ticket.updatedAt = ticket.result.at
-      this.archiveTicket(ticket, 'deadline_exceeded')
-      this.#failDependents(ticket.ticketId, 'deadline_exceeded')
+      this.archiveTicket(ticket, byMandate ? 'mandate_expired' : 'deadline_exceeded')
+      this.#failDependents(ticket.ticketId, byMandate ? 'mandate_expired' : 'deadline_exceeded')
       changed += 1
     }
     if (changed > 0) this.touch(now)
@@ -1458,6 +1503,25 @@ export class TaskBoard {
           paths: tolerantList(execution.paths, 16, 1024),
           danger: execution.danger === true,
         },
+        // 恢复的未完成任务重新签发一份 24 小时的师门令；旧令不跨阵复用。
+        mandate: {
+          mandate_id: newId('mdt'),
+          scope: {
+            tier_max: clampInteger(raw.tier, 3, 1, 8),
+            risk_max: raw.risk,
+            skills: tolerantList(raw.requiredSkills),
+            tools: tolerantList(raw.requiredTools),
+            data_boundary: {
+              paths: tolerantList(execution.paths, 16, 1024),
+              network: ['lan'],
+              external_send: raw.risk === 'chuandao',
+            },
+          },
+          budget: isPlainObject(raw.budget) ? { ...raw.budget } : {},
+          issued_by: 'router',
+          issued_at: utcNowIso(now),
+          expires_at: utcNowIso(now + 24 * 60 * 60 * 1000),
+        },
         budget: isPlainObject(raw.budget) ? { ...raw.budget } : {},
         deadlineAt: typeof raw.deadlineAt === 'string' ? raw.deadlineAt : null,
         status: 'pending',
@@ -1635,6 +1699,7 @@ export class TaskBoard {
       required_skills: ticket.requiredSkills,
       required_tools: ticket.requiredTools,
       depends_on: ticket.dependsOn,
+      mandate: ticket.mandate ?? null,
       execution: {
         host_member_id: ticket.execution.hostMemberId,
         host_device_id: ticket.execution.hostDeviceId,

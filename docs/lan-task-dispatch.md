@@ -39,6 +39,7 @@
 | `execution.paths` | string[] | 目标路径，仅用于展示与后续冲突提示，不是锁 |
 | `required_skills` / `required_tools` | string[] | 必须被仙徒自述覆盖 |
 | `depends_on` | string[] | 前置师门任务；未完成时本任务停在 `blocked` |
+| `mandate` | object | 师门令：范围、法宝、数据边界、预算、到期；创建时签发，不可修改 |
 | `status` | 见 2.3 | |
 | `current_assignment_id` | string \| null | 在途派差；中断/放弃后置空，最近一次尝试仍可查 |
 | `failure_count` | integer | 连续派差失败次数，达 3 熔断 |
@@ -120,6 +121,7 @@ ticket：pending ──派差/认领──▶ offered ──领命──▶ acce
 | `budget.max_wall_time_s` | 仙徒本机计时，到点调用执行器 `cancel()`，回禀 `failed`（墙钟上限），不依赖阵主在线 |
 | `budget.max_input_tokens` / `max_output_tokens` | 执行器回传真实 token 用量后判定，`>= 100%` 记 `exceeded`，`>= 80%` 记 `warning` |
 | `budget.max_cost` | 按 `<userData>/lan-prices.json` 的价格表计算；没有该 provider/model 的价目时记 `unknown`，不猜价格 |
+| `mandate.expires_at` | 阵主巡检：到期中断派差、任务 `failed / mandate_expired`、下游连坐；派差/认领时也校验 |
 
 - 截止时间只作用于执行阶段（`pending`/`offered`/`accepted`/`running`/`blocked`）；
   已回禀（`reported`/`verifying`）的任务不再被截止时间打断。
@@ -149,6 +151,32 @@ ticket：pending ──派差/认领──▶ offered ──领命──▶ acce
 - 预算超限**不自动拒绝**：任务照常进入 `reported`，由阵眼验收时决定接受还是驳回；
   看板会显示「预算超限」。
 - 价格表缺失或 provider/model 不在表里 → `unknown`，`max_cost` 不做判定（避免用错价格）。
+
+#### 师门令（mandate）
+
+创建任务时同时签发一份**不可变**授权快照：
+
+```json
+{
+  "mandate_id": "mdt-…",
+  "scope": {
+    "tier_max": 4, "risk_max": "rushi",
+    "skills": ["chat"], "tools": ["write_file"],
+    "data_boundary": { "paths": ["/tmp/proj"], "network": ["lan"], "external_send": false }
+  },
+  "budget": { "max_wall_time_s": 600 },
+  "issued_by": "router",
+  "issued_at": "…",
+  "expires_at": "…"
+}
+```
+
+- 范围从任务本身派生（品阶/风险/神通/法宝/路径），不另外填写，避免两处不一致。
+- 默认 24 小时到期；可用 `mandate.expires_at` 指定（必须是未来时间，否则 `400 invalid_mandate`）。
+- **不可修改**：扩大范围只能新建任务与新的师门令。
+- 派差/认领时校验未过期（`409 mandate_expired`）；巡检到点则收口为 `failed / mandate_expired`，
+  历史记录保留 `mandate_id` 以便审计。
+- 任务板归档恢复时会**重新签发**一份 24 小时师门令，旧令不跨阵复用。
 
 ### 2.4.1 护道复核
 
@@ -262,7 +290,8 @@ reported|verifying --verify reject--> failed（护道阶段驳回记 guardian_re
 8. **依赖只引用前序**：`depends_on` 创建时校验存在性；前置完成自动放行，前置失败连坐失败。
 9. **到点即收口**：`deadline_at` 由阵主巡检强制，`max_wall_time_s` 由仙徒本机强制；
    超时任务失败并进历史，不会悄悄继续跑。
-10. **写操作有归属**：`workspace` 任务只能绑定当前阵内的成员（不存在的 id 直接拒绝）；
+10. **师门令不可变**：范围在创建时签发，到期即失效；扩大范围只能新建任务。
+11. **写操作有归属**：`workspace` 任务只能绑定当前阵内的成员（不存在的 id 直接拒绝）；
    属主靠 `member_id` 或 `host_device_id` 命中，掉线重入阵换 `member_id` 后仍能接回自己的任务。
    扩容只能新开任务。
 
