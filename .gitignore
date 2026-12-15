@@ -76,3 +76,5 @@ zhentu/data/
 # ---- 本地临时产物 / 工作区日志（不入库）----
 .trae-html-share-packages/
 .trellis/workspace/
+# 冒烟截图（npm run smoke 的临时证据，不随代码入库）
+.screenshots/
