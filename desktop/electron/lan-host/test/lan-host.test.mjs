@@ -272,6 +272,24 @@ test('闭阵：缺阵符/错阵符/正确阵符/阵满/限速', { timeout: 20_00
   }
 })
 
+test('协议自述：/meta 给出特性、限额与仙箓字段', { timeout: 10_000 }, async () => {
+  const { host, base } = await startHost()
+  try {
+    const meta = await call(base, 'GET', '/lan/v1/meta')
+    assert.equal(meta.status, 200)
+    assert.equal(meta.body.meta.protocol, 1)
+    for (const feature of ['tasks', 'approvals', 'questions', 'review', 'merit', 'history']) {
+      assert.equal(meta.body.meta.features[feature], true, `应声明 ${feature}`)
+    }
+    assert.equal(meta.body.meta.limits.capacity, 8)
+    assert.equal(meta.body.meta.agent_card.required.includes('root'), true)
+    assert.equal(meta.body.meta.agent_card.optional.includes('cultivation'), true)
+    assert.deepEqual(meta.body.meta.agent_card.roots, ['inner', 'outer'])
+  } finally {
+    await host.stop()
+  }
+})
+
 test('UDP 发现：discover → room，字段与 HTTP 端口一致', { timeout: 10_000 }, async () => {
   const { host, snapshot } = await startHost()
   try {

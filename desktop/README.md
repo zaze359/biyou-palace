@@ -39,11 +39,19 @@ desktop/
 │   │   ├── provision.js     仓库 profile → userData（node_modules 用软链）
 │   │   └── server.js        dsh 子进程生命周期 + URL 解析 + 探活 + 进程组清理
 │   └── lan-host/          联阵服务（S5）：默认不启动，开阵才监听
-│       ├── index.js       FormationHost：开阵/散阵、端口选择、状态快照
-│       ├── room.js        房间状态机：成员、令牌、租约、封禁、限速
+│       ├── index.js       FormationHost：开阵/散阵、端口选择、状态快照、任务板入口
+│       ├── room.js        房间状态机：成员、令牌、租约、封禁、限速；持有任务板
+│       ├── taskboard.js   任务板：师门任务/派差/回禀/熔断/注意力
+│       ├── tasks-api.js   /lan/v1/tasks、/lan/v1/assignments、/lan/v1/board
 │       ├── http.js        /lan/v1 HTTP/JSON + SSE
+│       ├── http-primitives.js  sendJson/readJson/鉴权小工具
 │       ├── discovery.js   UDP 广播公告与 discover 响应
 │       └── util.js        常量、地址判断、Argon2id、令牌
+├── lan-bridge.js          观星台数据桥：loopback HTTP，给 dsh 插件读任务板
+├── lan-member/            仙徒侧：入阵、拉收件箱、执行、回禀
+│   ├── client.js          寻阵(UDP)/入阵/心跳/收件箱/领命/回禀/离阵 + SSE
+│   ├── runner.js          dsh headless --json 执行器（事件→进度、取消、凭据探测）
+│   └── index.js           MemberHost：轮询、自动领命、执行、回禀、遗留派差回收
 ├── ui/shell/              品牌壳：顶栏、状态、启动/失败/就绪三态
 ├── packages/biyou-plugin/ 碧游宫 dsh 客户端插件（状态浮层；侧栏保留 deepseek 官方品牌）
 ├── packages/biyou-local-models/ 本地模型插件（运行时 / GGUF / llama-server / provider）
@@ -331,19 +339,133 @@ FormationHost
 - 刷新与散阵（散阵前二次确认）。
 
 ```bash
-npm run test:lan     # 9 个集成用例：开放/闭阵、限速、踢人、SSE、UDP、租约、端口顺延
+npm run test:lan     # 46 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
 python3 scripts/lan_formation_acceptance.py   # 协议回归（Python 参考实现）
 npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵；含 UI 切换与截图
 ```
 
 `npm run smoke` 的 `report.shell` 会校验联阵入口、表单、状态条、dsh 视图让位与
-开阵/散阵后的页面状态，并输出 `smoke/lan.png`、`smoke/lan-hosting.png`。
+开阵/散阵后的页面状态；再打开 dsh 侧栏的「观星台」，经同源路由派一条任务、展开详情、取消它，
+并真的入阵再离阵（`panelState` / `taskCreated` / `taskDetail` / `taskCanceled` / `memberJoined` / `memberLeft`），
+输出 `smoke/lan.png`、`smoke/lan-hosting.png`、`smoke/observe.png`。
+
+### 阵内任务派发（P0）
+
+阵眼把师门任务派给**已经入阵**的仙徒。协议见
+[`docs/lan-task-dispatch.md`](../docs/lan-task-dispatch.md)，状态机在
+`electron/lan-host/taskboard.js`，HTTP 在 `tasks-api.js`。
+
+- **两类任务**：`inference`（纯推理，任何合格成员可接）与 `workspace`（要改本地文件，
+  只能落到 `execution.host_member_id` 指定的那台机器）。派给错误成员一律拒绝，不降级改派。
+- **两条路径**：`assign_to` 定向派差；不指定就进悬赏（`pending`），合格成员用
+  `POST /lan/v1/tasks/{id}/claim` 认领。定向对象不合格时任务落回悬赏，响应带 `assign_error`。
+- **终态**：仙徒报 `done/failed` → `reported`，阵主 `verify` 才落 `completed`/`failed`。
+  「做完了但结论不好」应报 `done`，避免巡阵反复重派。
+- **回禀**：`seq` 严格递增（重复提交幂等、乱序 409、终态后 409）；`progress` **不唤醒阵眼**
+  （不推进 `board.seq`），`question/blocked/done/failed` 才唤醒。
+- **租约不等于进程已停**：成员 `offline` 只把在途派差的 `liveness` 降为 `unverifiable`，
+  **不重派**；只有主动离阵/被踢/自己放弃才回收。
+- **熔断**：同一任务连续 3 次派差失败 → `failed` + `circuit_broken`，不再自动重试。
+- **成员端复核**：入阵页会列出「待我复核」，可直接「复核通过 / 驳回」；状态来自收件箱
+  `reviews`，与观星台里的阵主代审是两条独立路径。
+- **成员接入契约**：仙徒客户端按 [`docs/lan-member-protocol.md`](../docs/lan-member-protocol.md)
+  实现；入阵前先读 `GET /lan/v1/meta` 协商能力（features / limits / 仙箓字段）。
+- **提问通道**：执行器给 dsh 挂一个本机 MCP 工具 `ask_shifu`；agent 需要澄清时调用它，
+  任务进 `blocked`，观星台出现「回答」按钮，答案原路返回给 agent（凭据只走子进程环境变量）。
+- **时间与预算**：`deadline_at` 由阵主每秒巡检（到点中断派差、任务失败、下游连坐）；
+  `budget.max_wall_time_s` 由仙徒本机计时并中止执行器。执行器回传 ACP 的真实 token 用量，
+  阵主按 `<userData>/lan-prices.json` 计算成本：80% 预警、100% 超限（看板显示，仍由阵眼验收）；
+  没有价目时标 `unknown`，不猜价格。
+- **依赖 DAG**：创建时可填 `depends_on`；前置未完成的任务停在 `blocked / waiting_dependency`，
+  不派差也不需要人管；前置完成自动解锁并回派原仙徒，前置失败则连带失败（`dependency_failed`）。
+- **隔离工作区**：表单勾「隔离副本」（`workspace_mode=isolated`）时，仙徒在本机用
+  `git worktree` 建副本（分支 `biyou/<ticket>`，目录 `<userData>/lan-worktrees/`），
+  回禀带 worktree 路径与分支；建不出副本就报失败，**不会回落到原工作区**。
+- **危险操作要定夺（任务级）**：`pozhen` / `chuandao` 或带 `shell` / `restart_service` / `external_send`
+  的任务，仙徒先回禀 `blocked + needs_authorization`；观星台点「授权」后任务回派原机器，
+  点「拒绝」直接判失败，执行器从未启动。
+- **逐次工具审批**：授权后执行的每个权限请求仍会送到观星台（「允许一次 / 拒绝」）。
+  一次授权只管一条命令；决定通过 SSE 推给仙徒（断线时 3 秒兜底），超时、取消、查询失败一律按拒绝关闭。
+- **宿主入口**：`FormationHost.snapshot().board` 给状态栏摘要（`seq`/`counts`/`needs_action`）；
+  渲染层用 `biyou.lan.board()/createTask()/cancelTask()/verifyTask()/taskReports()` 走 IPC。
+- **观星台在 dsh 插件里**（侧栏「观星台」）：三个标签「任务 / 功德 / 历史」。任务页是表单 + 列表 +
+  通过/驳回/取消/授权/允许一次；功德页是累计功德、仙徒功德榜与最近入账记录；
+  历史页是终态任务快照，展开可见每次尝试的完整回禀。
+  任务行点「详情」可看目标、工作区/隔离模式、依赖、截止、token 用量与预算、提问与审批、以及全部回禀。
+  壳的联阵页只管开阵、入阵与成员，不再承载业务面板（D5 归属标准）。
+- **数据通道**：Electron 主进程起一个只绑回环的桥（`electron/lan-bridge.js`），
+  把地址与一次性令牌写进 `<userData>/lan-bridge.json`（0600）；dsh 插件的 Host half 读它，
+  用两个同源路由 `/api/biyou-lan/{state,action}` 代理给浏览器侧。令牌不下发到页面。
+- **护道复核**：洪/荒阶（`tier≥7`）或破阵、传道的任务，第一次「初验通过」只到 `verifying`。
+  可指定（或自动挑选）一名「非受派人、道行 ≥ 品阶」的仙徒复核，受派人不能自审；
+  挑不到合格复核人时由阵主以长老身份复核。历史记录里带 `reviewer.kind`（`member`/`host`）。
+- **功德入账**：验收通过（`accept` 且结论 `done`）才记功德，`功德 = 品阶 + 风险加成`；
+  账本单独写 `<userData>/lan-merit.json`，跨阵累计，与任务板互不影响。
+- **落盘与归档**：变更 300ms 防抖原子写 `<userData>/lan-board.json`（只存未终态任务）。
+  下次开阵不会自动继承：旧快照先移到 `lan-board-archive/`，界面提示「上次阵还有 N 个未完成任务」，
+  点「继续」才接回（置 `pending`，按 `device_id` 重新绑定机器），点「丢弃」只清引用、归档保留。
+
+```bash
+npm run test:lan     # 13 个任务派发用例：定向/悬赏/回禀顺序/阻塞恢复/租约/离阵重派/重入阵/熔断/取消/权限/坏自述/落盘恢复
+```
+
+### 仙徒侧：入阵与执行
+
+一台桌面可以只做阵眼，也可以「入阵」当仙徒。入阵后它才会：
+
+1. 每 3 秒拉一次收件箱，看到派给自己的差事就领命；
+2. 用 **dsh ACP profile**（`dsh --profile acp`）跑任务：`workspace` 类在本机目标目录里跑，
+   `inference` 类在 `<userData>/lan-member-scratch` 里跑；
+3. 把 `session/update` 翻译成进度回禀，结束时回禀 `done` / `failed`；
+4. 工具要授权时，ACP 的 `session/request_permission` 会被转成观星台上的「允许一次 / 拒绝」；
+5. 收到 `task.canceled` 就 `session/cancel` 中止。
+
+回退：`BIYOU_MEMBER_RUNNER=headless` 时改用 `dsh headless --json`（无逐次审批，权限固定
+`workspace-write` + `never`）。
+
+界面在联阵页「入阵（作为仙徒）」：寻阵 → 选阵 → 入阵（闭阵弹阵符）→ 显示阵名/阵眼/执行中任务 → 离阵。
+
+**凭据**：第一次入阵会在 `<userData>/dsh/headless-credentials.patch.yml` 写一层 patch
+（启用 `credentials` / `authorization` / `deepseek-account`），用 `dsh --patch` 启动，
+因此复用 GUI 已保存的登录态。没有登录态时可回退到 `DEEPSEEK_API_KEY` 或 `.env`；
+两者都没有时执行器不启动子进程，直接回禀 `MISSING_CREDENTIAL`。
+
+```bash
+npm run test:member  # 34 个用例：寻阵/入阵/定向/悬赏/工作区/隔离 worktree/提问工具/危险授权/逐次审批/取消/阵散 + ACP + 凭据 patch
+```
 
 已知边界：
 
 - mDNS（`_biyou._tcp.local.`）仍为 P1；当前用 UDP 广播兜底，Android 无 mDNS 也能发现。
-- 租约过期只标 `offline` 并广播事件，成员仍占用容量；任务回收/重派要等编排接入。
-- 单机首版没有任务外壳，`member.offline` 目前只是协议事件。
+- 租约过期只标 `offline` 并广播事件，成员仍占用容量；在途派差按 `unverifiable` 等人定夺。
+- 任务板只落**未终态**任务；已完成/已取消的不入档，回禀历史也不落盘。
+- 执行器的审批策略是 `never`：需要人工批准的动作一律拒绝，不会转给阵眼定夺。
+- `daemon`（`dsh web`）与 `headless` 是两套 profile，执行器不共享 GUI 的登录态与模型选择。
+- 落盘文件是单份 `lan-board.json`，不按阵归档；重开阵会把上次未完成任务带进新阵。
+- 移动端执行器未接线：Android 需要自己拉收件箱并驱动本地节点；桌面侧已用 dsh headless 跑通。
+- 执行器审批策略固定 `never`：需要人工批准的动作为确定性拒绝，不会转给阵眼定夺。
+
+### 端到端演练
+
+```bash
+npm test                               # 门禁：联阵 + 仙徒 + 演练，约 20 秒
+npm run drill:lan                      # 只跑演练，约 3 秒
+npm run drill:lan -- --json drill.json # 同时落一份机器可读报告
+DEEPSEEK_API_KEY=sk-... npm run drill:lan -- --real   # 额外跑一次真实 ACP 执行
+```
+
+起一个真实阵主 + 7 个真实成员实例（脚本化执行器，不需要模型凭据），按真实 HTTP/SSE 跑：
+
+定向派差 → 执行 → 验收 → 功德 · 悬赏认领 · 危险授权闸 · 逐次审批 · 护道复核（成员复核）·
+依赖 DAG · 隔离 worktree · 截止时间 · 预算评估 · 提问回答 · 历史归档。
+
+输出 Markdown 表格；任一场景失败退出码为 1，可直接当回归门禁。
+没有 `git` 的环境里，隔离工作区场景会标 ⏭️ 跳过，其余照常跑。
+
+`--real` 用仓库里的 dsh 入口与锁定 Node 起一个真实 ACP 成员，临时 `DSH_HOME`，任务只有一句「回答两个字」。
+它需要 `DEEPSEEK_API_KEY`（headless/ACP profile 不读 GUI 保存的凭据）；没有 key 时会直接退出并给出提示。
+密钥无效时也能验证链路：真实执行会以 provider 的鉴权错误作为 `failed` 回禀，不会被吞掉或挂住。
+这条演练抓到过一个真实缺陷：`MemberHost` 回禀时漏传 `usage`，导致预算永远 `unknown`。
 
 ## 五、数据与配置
 
@@ -354,9 +476,16 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 <userData>/
 ├── config.json              窗口位置尺寸（S1 仅此一项）
 ├── dsh/                     DSH_HOME
-│   └── profiles/biyou/      profile 运行时副本；node_modules 软链回仓库模板
+│   ├── profiles/biyou/      profile 运行时副本；node_modules 软链回仓库模板
+│   └── headless-credentials.patch.yml  执行器复用 GUI 凭据的 patch（自动生成）
 ├── logs/desktop.log         壳日志
 ├── logs/dsh.log             dsh stdout/stderr（4 MB 轮转）
+├── lan-board.json           当前阵的任务板（只留未终态任务；散阵/退出时原子写）
+├── lan-board-archive/       历史阵留下的未完成任务（开阵时询问是否接回）
+├── lan-merit.json           功德账本（跨阵累计，验收通过才入账）
+├── lan-history.json         任务历史（终态任务 + 回禀，最多 200 条）
+├── lan-prices.json          价格表（provider/model 每 token 价；缺省则预算标 unknown）
+├── lan-worktrees/           隔离副本（每个 workspace 任务一个 git worktree）
 └── smoke/                   npm run smoke 的截图与报告
 ```
 
@@ -401,7 +530,10 @@ patch 里写状态——首次确认「预览版说明」会追加 `- id: ui-set
 | `npm run smoke:dsh` | dsh 接入无头冒烟（CI 可跑） |
 | `npm run smoke` | Electron 壳冒烟：截图 + 报告写到 `<userData>/smoke/` |
 | `npm run smoke:quit` | 验证「关窗 → 清理 dsh 子进程 → 无残留」 |
-| `npm run test:lan` | 联阵服务集成测试（HTTP/UDP/SSE/租约） |
+| `npm run test:lan` | 联阵、任务派发、观星台桥接与壳/插件归属测试 |
+| `npm run test:member` | 仙徒侧集成测试（寻阵/入阵/执行/危险授权/逐次审批/取消/阵散 + ACP + 凭据 patch） |
+| `npm test` | 统一门禁：`test:lan` + `test:member` + `test:drill` |
+| `npm run test:drill` / `drill:lan` | 端到端演练：11 个场景跑通全链路并输出报告 |
 | `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建 / patch 三方合并） |
 | `npm run icon` | 重新生成图标占位 |
 | `scripts/patch-electron-name.mjs` | 开发态把 Electron.app 的 bundle 名改成「碧游宫」（dev 启动器自动调用，幂等） |
@@ -464,7 +596,8 @@ Contents/Resources/
 - [x] S8 打包：macOS `.app` + `.zip` 构建成功、资源布局与校验和清单核对通过（Windows NSIS 脚本就绪，CI 产物待 client-packaging）
 - [x] D5 自建壳撤场：壳导航只保留客户端本体「对话 / 联阵」，后置业务面板从壳里移除
 - [ ] 打包后 GUI 启动冒烟（需真实桌面环境人工验收；本沙箱 codesign/LaunchServices 限制无法完成）
-- [ ] 观星台 / 功德殿 → 后置（届时以 dsh 插件 slot 承载，不进壳）
+- [x] 观星台 → 已迁入 dsh 插件（`sidebar.panellist` + `main` keyed），壳不再承载
+- [ ] 功德殿 → 后置（以 dsh 插件 slot 承载，不进壳）
 
 ## 八、已知限制
 

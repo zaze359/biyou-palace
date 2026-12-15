@@ -2,10 +2,12 @@
  * 一个联阵会话（Room）的状态机。
  *
  * 只处理协议内的事情：成员、令牌、租约、封禁、限速、事件。
+ * 任务板（师门任务/派差/回禀）挂在房间上，随成员离阵与租约变化收口。
  * 不碰 HTTP/UDP，方便单测直接驱动。
  */
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { TaskBoard } from './taskboard.js'
 import {
   DEFAULTS,
   PROTOCOL,
@@ -33,6 +35,10 @@ export class Room extends EventEmitter {
     rateLimitAttempts = DEFAULTS.rateLimitAttempts,
     rateLimitWindowMs = DEFAULTS.rateLimitWindowMs,
     clock = () => Date.now(),
+    onMeritChange = null,
+    onHistoryChange = null,
+    priceTable = null,
+    priceCurrency = null,
   }) {
     super()
     this.protocol = PROTOCOL
@@ -56,10 +62,22 @@ export class Room extends EventEmitter {
     this.bans = new Set()
     this.rate = new Map()
     this.memberListeners = new Map()
+    this.tasks = new TaskBoard({
+      room: this,
+      clock,
+      onMeritChange,
+      onHistoryChange,
+      priceTable,
+      priceCurrency,
+    })
   }
 
   get players() {
     return this.members.size
+  }
+
+  getMember(memberId) {
+    return this.members.get(String(memberId ?? '')) ?? null
   }
 
   view() {
@@ -301,6 +319,7 @@ export class Room extends EventEmitter {
     current.leaseExpiresAt = now + this.leaseTtlMs
     if (current.status !== 'active') {
       current.status = 'active'
+      this.tasks.onMemberActive(current.memberId, { now })
       this.emitChange()
     }
     return {
@@ -318,6 +337,8 @@ export class Room extends EventEmitter {
     const removed = this.members.get(member.memberId)
     if (!removed) return { status: 401, body: errorBody('invalid_token', '会话不存在或已失效') }
     this.members.delete(removed.memberId)
+    // 明确离阵才允许回收重派；租约过期不算。
+    this.tasks.onMemberDeparted(removed.memberId, 'left')
     this.closeMemberEvents(removed.memberId)
     this.broadcast({
       type: 'member.left',
@@ -333,6 +354,7 @@ export class Room extends EventEmitter {
     if (!removed) return { status: 404, body: errorBody('member_not_found', '成员不存在') }
     this.members.delete(memberId)
     this.bans.add(removed.deviceId)
+    this.tasks.onMemberDeparted(removed.memberId, 'kicked')
     const data = { member_id: removed.memberId, name: removed.name, reason: 'kicked' }
     this.publish(removed.memberId, { type: 'member.kicked', data })
     this.closeMemberEvents(removed.memberId)
@@ -352,8 +374,12 @@ export class Room extends EventEmitter {
       }
     }
     for (const member of offline) {
+      // 租约过期 = 联系不上，不是进程已停：只降存活标记，不重派在途任务。
+      this.tasks.onMemberOffline(member.memberId, { now })
       this.broadcast({ type: 'member.offline', data: { member_id: member.memberId, name: member.name } })
     }
+    // 截止时间与租约巡检共用同一个定时器；到点的任务由任务板收口。
+    this.tasks.expireDeadlines(now)
     if (offline.length > 0) this.emitChange()
     return offline
   }
@@ -361,6 +387,8 @@ export class Room extends EventEmitter {
   disband() {
     if (!this.active) return false
     this.active = false
+    // 在成员被清空前收口在途派差，摘要留给宿主归档。
+    this.tasks.onRoomClosed()
     const members = [...this.members.values()]
     const data = { room_id: this.roomId, reason: 'host_disbanded' }
     for (const member of members) {

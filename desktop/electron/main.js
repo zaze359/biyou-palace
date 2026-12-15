@@ -18,6 +18,11 @@ import { provisionProfile } from './dsh/provision.js'
 import { DSH_STATE, DshServer } from './dsh/server.js'
 import { redactSecrets } from './dsh/redact.js'
 import { FormationHost } from './lan-host/index.js'
+import { startLanBridge } from './lan-bridge.js'
+import { MemberHost } from './lan-member/index.js'
+import { DshHeadlessRunner } from './lan-member/runner.js'
+import { AcpRunner } from './lan-member/acp-runner.js'
+import { ensureHeadlessCredentialsPatch } from './lan-member/credentials.js'
 import { probeLocalModelsSettings } from '../scripts/settings-probe.mjs'
 
 const IS_DEV = !app.isPackaged
@@ -40,6 +45,8 @@ let mainWindow = null
 let dshView = null
 let dshServer = null
 let lanHost = null
+let memberHost = null
+let lanBridge = null
 // 与 dsh 的工具栏节奏对齐（14px 字号、28/32px 控件、12px 圆角），壳顶栏取 52px
 let chromeHeight = 52
 let cleanupDone = false
@@ -201,12 +208,51 @@ function broadcastStatus(status) {
  */
 function ensureLanHost() {
   if (lanHost) return lanHost
-  lanHost = new FormationHost({ logger: log, appVersion: app.getVersion() })
+  lanHost = new FormationHost({ logger: log, appVersion: app.getVersion(), dataDir: USER_DATA })
   lanHost.on('status', (snapshot) => {
     if (windowIsAlive()) mainWindow.webContents.send('lan:status', snapshot)
   })
   return lanHost
 }
+/** 执行器选择：默认 ACP（支持逐次审批），可用 BIYOU_MEMBER_RUNNER=headless 回退。 */
+function buildMemberRunner({ node, dshBin, patchPath }) {
+  const options = {
+    nodePath: node.execPath,
+    dshBin,
+    patchPath,
+    dshHome: paths.dshHome,
+    logger: log,
+  }
+  if (process.env.BIYOU_MEMBER_RUNNER === 'headless') return new DshHeadlessRunner(options)
+  return new AcpRunner(options)
+}
+
+/** 仙徒宿主：只有用户主动「入阵」才会创建并开始轮询。 */
+function ensureMemberHost() {
+  if (memberHost) return memberHost
+  const nodeRoot = app.isPackaged ? join(process.resourcesPath, 'node-runtime') : defaultPinnedNodeRoot()
+  const node = resolveNode({ desktopRoot: DESKTOP_ROOT, pinnedNodeRoot: nodeRoot })
+  const dshBin = join(
+    paths.profilesRoot,
+    PINNED.profile,
+    'node_modules',
+    '@deepseek-ai',
+    'dsh',
+    'lib',
+    'bin.js',
+  )
+  memberHost = new MemberHost({
+    dataDir: USER_DATA,
+    nodePath: node.execPath,
+    logger: log,
+    runner: buildMemberRunner({ node, dshBin, patchPath: ensureHeadlessCredentialsPatch(USER_DATA) }),
+  })
+  memberHost.on('status', (status) => {
+    if (windowIsAlive()) mainWindow.webContents.send('member:status', status)
+  })
+  return memberHost
+}
+
 
 function attachServer(server) {
   server.on('status', (status) => {
@@ -337,6 +383,50 @@ function registerIpc() {
     return { status: result.status, ...result.body }
   })
 
+  // 状态读取不创建宿主：bootstrap 阶段的主进程阻塞会拖慢 dsh 视图首屏。
+  ipcMain.handle('member:status', (event) => {
+    if (!senderIsShell(event)) return null
+    if (!memberHost) return { joined: false, running: [], last_error: null, device_id: null }
+    return memberHost.status()
+  })
+
+  ipcMain.handle('member:discover', async (event) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return { ok: true, rooms: await ensureMemberHost().discover({ timeoutMs: 1_200 }) }
+    } catch (error) {
+      return { ok: false, error: { code: 'discover_failed', message: error.message } }
+    }
+  })
+
+  ipcMain.handle('member:join', async (event, options) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return { ok: true, ...(await ensureMemberHost().join(options ?? {})) }
+    } catch (error) {
+      return { ok: false, error: { code: error.code ?? 'join_failed', message: error.message } }
+    }
+  })
+
+  ipcMain.handle('member:leave', async (event) => {
+    if (!senderIsShell(event)) return null
+    await ensureMemberHost().leave()
+    return { ok: true, ...ensureMemberHost().status() }
+  })
+
+  ipcMain.handle('member:review', async (event, ticketId, decision) => {
+    if (!senderIsShell(event)) return null
+    try {
+      const result = await ensureMemberHost().reviewTicket(
+        String(ticketId ?? ''),
+        decision === 'reject' ? 'reject' : 'accept',
+      )
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: { code: error.code ?? 'review_failed', message: error.message } }
+    }
+  })
+
   ipcMain.handle('shell:open-logs', async (event) => {
     if (!senderIsShell(event)) return false
     await shell.openPath(paths.logs)
@@ -421,9 +511,13 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', (event) => {
   const hosting = Boolean(lanHost && lanHost.state !== 'standalone')
-  if (cleanupDone || (!dshServer && !hosting)) return
+  const joined = Boolean(memberHost?.client?.joined)
+  if (cleanupDone || (!dshServer && !hosting && !joined)) return
   event.preventDefault()
-  Promise.allSettled([stopDsh(), hosting ? lanHost.stop() : Promise.resolve()]).finally(() => {
+  const stopping = [stopDsh(), lanBridge ? lanBridge.close() : Promise.resolve()]
+  if (hosting) stopping.push(lanHost.stop())
+  if (joined) stopping.push(memberHost.leave())
+  Promise.allSettled(stopping).finally(() => {
     cleanupDone = true
     app.quit()
   })
@@ -464,6 +558,12 @@ app.whenReady().then(async () => {
 
   buildMenu()
   registerIpc()
+  // 观星台数据桥：dsh 插件通过 loopback 读取联阵/任务板。异步启动，不阻塞首屏。
+  void startLanBridge({ ensureHost: ensureLanHost, dataDir: USER_DATA, logger: log })
+    .then((bridge) => {
+      lanBridge = bridge
+    })
+    .catch((error) => log(`[lan-bridge] 启动失败：${error.message}`))
   const window = createWindow()
   if (OPEN_DEVTOOLS) window.webContents.openDevTools({ mode: 'detach' })
 
@@ -601,6 +701,15 @@ async function probeShellUi(window) {
   let memberRows = 0
   let kickButtons = 0
   let kicked = false
+  let taskCreated = false
+  let taskCanceled = false
+  let taskRows = 0
+  let taskDetail = false
+  let panelState = null
+  let taskError = null
+  let memberJoined = false
+  let memberLeft = false
+  let memberError = null
   let uiStopped = false
   try {
     const opened = await window.webContents.executeJavaScript(
@@ -608,6 +717,23 @@ async function probeShellUi(window) {
     )
     uiOpened = opened?.state ?? null
     await sleep(300)
+    const afterOpen = await window.webContents
+      .executeJavaScript('window.biyou.lan.status().then((s) => s?.state ?? null).catch((e) => `err:${e.message}`)')
+      .catch((error) => `probe:${error.message}`)
+    let shellError = null
+    try {
+      shellError = await window.webContents.executeJavaScript('window.__biyouLastError ?? null')
+    } catch {
+      /* 渲染层已不可用 */
+    }
+    info.afterOpen = afterOpen
+    info.shellError = shellError
+    info.bootError = await window.webContents
+      .executeJavaScript('window.__biyouBootError ?? null')
+      .catch(() => null)
+    info.failedPanelVisible = await window.webContents
+      .executeJavaScript(`!document.getElementById('state-failed')?.classList.contains('is-hidden')`)
+      .catch(() => null)
     hostingVisible = await window.webContents.executeJavaScript(
       `!document.getElementById('lan-hosting')?.classList.contains('is-hidden')`,
     )
@@ -663,6 +789,93 @@ async function probeShellUi(window) {
       }
     }
 
+    // 观星台：壳内已无任务面板，改到 dsh 插件面板验证。
+    // 链路：dsh 页面 → 插件 Host 同源路由 → Electron loopback 桥 → FormationHost。
+    try {
+      const panelOpened = await dshView.webContents.executeJavaScript(`(() => {
+        const button = Array.from(document.querySelectorAll('button'))
+          .find((node) => (node.getAttribute('aria-label') || '') === '观星台'
+            || (node.textContent || '').trim() === '观星台')
+        if (!button) return { opened: false, reason: 'no-entry' }
+        button.click()
+        return { opened: true }
+      })()`)
+      info.panelEntry = panelOpened
+      await sleep(800)
+
+      panelState = await dshView.webContents.executeJavaScript(`(() => {
+        const panel = document.querySelector('[data-biyou="observe"]')
+        return panel
+          ? {
+              present: true,
+              state: panel.getAttribute('data-state'),
+              tabs: panel.querySelectorAll('.bo-tab').length,
+            }
+          : { present: false }
+      })()`)
+
+      const created = await dshView.webContents.executeJavaScript(`(async () => {
+        const response = await fetch('/api/biyou-lan/action', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'createTask', args: { input: { title: '壳冒烟任务', kind: 'inference' } } }),
+        })
+        return await response.json()
+      })()`)
+      taskCreated = created?.ok === true && created?.value?.ok === true
+      const ticketId = created?.value?.ticket?.ticket_id ?? null
+
+      await sleep(2_600)
+      taskRows = await dshView.webContents.executeJavaScript(
+        `document.querySelectorAll('[data-biyou="observe"] .bo-item').length`,
+      )
+      const detail = await dshView.webContents.executeJavaScript(`(async () => {
+        const panel = document.querySelector('[data-biyou="observe"]')
+        const button = Array.from(panel?.querySelectorAll('.bo-entry button') ?? [])
+          .find((node) => (node.textContent || '').trim() === '详情')
+        if (!button) return { opened: false }
+        button.click()
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        return { opened: document.querySelectorAll('[data-biyou="observe"] .bo-detail').length > 0 }
+      })()`)
+      taskDetail = detail?.opened === true
+      try {
+        const shot = await dshView.webContents.capturePage()
+        const { writeFile } = await import('node:fs/promises')
+        await writeFile(join(paths.smokeDir, 'observe.png'), shot.toPNG())
+      } catch (error) {
+        info.captureError = error.message
+      }
+
+      if (ticketId) {
+        const canceled = await dshView.webContents.executeJavaScript(`(async () => {
+          const response = await fetch('/api/biyou-lan/action', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'cancelTask', args: { ticketId: ${JSON.stringify(ticketId)} } }),
+          })
+          return await response.json()
+        })()`)
+        taskCanceled = canceled?.ok === true && canceled?.value?.ok === true
+      }
+    } catch (error) {
+      taskError = error.message
+    }
+
+    // 仙徒侧：真的入阵再离阵，验证 IPC → MemberHost → HTTP 这条链路
+    try {
+      if (httpPort && roomId) {
+        const joined = await window.webContents.executeJavaScript(
+          `window.biyou.member.join({ host: '127.0.0.1', port: ${httpPort}, roomId: ${JSON.stringify(roomId)} })`,
+        )
+        memberJoined = joined?.ok === true && joined?.joined === true
+        const left = await window.webContents.executeJavaScript(`window.biyou.member.leave()`)
+        memberLeft = left?.ok === true && left?.joined === false
+      }
+    } catch (error) {
+      memberError = error.message
+    }
+
     await window.webContents.executeJavaScript('window.biyou.lan.disband()')
     await sleep(350)
     uiStopped = await window.webContents.executeJavaScript(
@@ -687,6 +900,15 @@ async function probeShellUi(window) {
     memberRows,
     kickButtons,
     kicked,
+    taskCreated,
+    taskCanceled,
+    taskRows,
+    taskDetail,
+    panelState,
+    taskError,
+    memberJoined,
+    memberLeft,
+    memberError,
     uiStopped,
     dshShown,
     ok: Boolean(
@@ -706,6 +928,15 @@ async function probeShellUi(window) {
         memberRows === 1 &&
         kickButtons === 1 &&
         kicked &&
+        taskCreated &&
+        taskCanceled &&
+        panelState?.present === true &&
+        panelState?.state === 'hosting' &&
+        panelState?.tabs === 3 &&
+        taskRows >= 1 &&
+        taskDetail &&
+        memberJoined &&
+        memberLeft &&
         uiStopped &&
         dshShown,
     ),

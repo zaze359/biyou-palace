@@ -11,61 +11,30 @@
  *   GET  /lan/v1/members                    （阵主：仅回环 + host token）
  *   POST /lan/v1/members/{id}/kick          （阵主）
  *   POST /lan/v1/disband                    （阵主）
+ *
+ * 任务派发路由在 tasks-api.js（/lan/v1/tasks、/lan/v1/assignments、/lan/v1/board）。
  */
 import { createServer } from 'node:http'
-import {
-  DEFAULTS,
-  errorBody,
-  isLoopbackAddress,
-  isPrivateAddress,
-  safeEqual,
-} from './util.js'
+import { DEFAULTS, errorBody, isPrivateAddress } from './util.js'
+import { bearerToken, hostAuthorized, readJson, sendJson } from './http-primitives.js'
+import { handleTaskRequest } from './tasks-api.js'
 
 const BASE = '/lan/v1'
 
-function sendJson(res, status, payload, headers = {}) {
-  const body = Buffer.from(JSON.stringify(payload), 'utf8')
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': body.length,
-    'Cache-Control': 'no-store',
-    ...headers,
-  })
-  res.end(body)
-}
-
-function bearerToken(req) {
-  const header = req.headers.authorization
-  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return ''
-  return header.slice(7).trim()
-}
-
-function hostAuthorized(req, hostToken) {
-  if (!isLoopbackAddress(req.socket.remoteAddress)) return false
-  return safeEqual(req.headers['x-biyou-host-token'] ?? '', hostToken)
-}
-
-async function readJson(req, limit) {
-  const declared = Number(req.headers['content-length'] ?? 0)
-  if (Number.isFinite(declared) && declared > limit) return null
-  const chunks = []
-  let size = 0
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > limit) {
-      // 不 destroy：保留连接把剩余字节排空，仍按 invalid_request 回一个 JSON 错误
-      req.resume()
-      return null
-    }
-    chunks.push(chunk)
-  }
-  if (size === 0) return {}
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    return null
-  }
-}
+/**
+ * 成员端能力自述：让 Android 等客户端在入阵前就知道支持哪些特性，
+ * 而不是按版本号猜。新增能力时同时更新这里和 docs/lan-member-protocol.md。
+ */
+const FEATURES = Object.freeze({
+  tasks: true,
+  approvals: true,
+  questions: true,
+  review: true,
+  merit: true,
+  history: true,
+  workspaceIsolation: true,
+  deadlines: true,
+})
 
 function streamEvents(req, res, room, keepAliveMs) {
   const member = room.authenticate(bearerToken(req))
@@ -145,6 +114,9 @@ async function handleRequest(req, res, { room, hostToken, keepAliveMs, maxBodyBy
     return
   }
 
+  // 任务派发路由先接管，未命中的路径继续走联阵原有分支。
+  if (await handleTaskRequest(req, res, { room, hostToken, maxBodyBytes })) return
+
   if (req.method === 'GET') {
     if (path === '/') {
       sendJson(res, 200, {
@@ -153,6 +125,7 @@ async function handleRequest(req, res, { room, hostToken, keepAliveMs, maxBodyBy
         protocol: 1,
         endpoints: [
           'GET /lan/v1/health',
+          'GET /lan/v1/meta',
           'GET /lan/v1/room',
           'POST /lan/v1/join',
           'POST /lan/v1/heartbeat',
@@ -161,12 +134,54 @@ async function handleRequest(req, res, { room, hostToken, keepAliveMs, maxBodyBy
           'GET /lan/v1/members',
           'POST /lan/v1/members/{member_id}/kick',
           'POST /lan/v1/disband',
+          'GET /lan/v1/board',
+          'POST /lan/v1/tasks',
+          'GET /lan/v1/tasks/inbox',
+          'POST /lan/v1/tasks/{ticket_id}/claim',
+          'POST /lan/v1/tasks/{ticket_id}/cancel',
+          'POST /lan/v1/tasks/{ticket_id}/verify',
+          'POST /lan/v1/tasks/{ticket_id}/authorize',
+          'POST /lan/v1/tasks/{ticket_id}/answer',
+          'POST /lan/v1/tasks/{ticket_id}/review',
+          'GET /lan/v1/assignments/{assignment_id}/question',
+          'GET /lan/v1/merit',
+          'GET /lan/v1/history',
+          'GET /lan/v1/tasks/{ticket_id}/reports',
+          'POST /lan/v1/assignments/{assignment_id}/accept',
+          'POST /lan/v1/assignments/{assignment_id}/reports',
+          'POST /lan/v1/assignments/{assignment_id}/abandon',
+          'POST /lan/v1/assignments/{assignment_id}/approvals',
+          'GET /lan/v1/assignments/{assignment_id}/approvals/{approval_id}',
+          'POST /lan/v1/tasks/{ticket_id}/approvals/{approval_id}',
         ],
       })
       return
     }
     if (path === `${BASE}/health`) {
       sendJson(res, 200, { ok: true, service: 'biyou-lan-formation', protocol: 1 })
+      return
+    }
+    if (path === `${BASE}/meta`) {
+      sendJson(res, 200, {
+        ok: true,
+        meta: {
+          protocol: 1,
+          service: 'biyou-lan-formation',
+          features: { ...FEATURES },
+          limits: {
+            capacity: room.capacity,
+            lease_ttl_seconds: Math.round((room.leaseTtlMs ?? 0) / 1000),
+            heartbeat_interval_seconds: room.heartbeatIntervalSeconds ?? null,
+            max_body_bytes: maxBodyBytes,
+          },
+          agent_card: {
+            required: ['root'],
+            optional: ['skills', 'tools', 'models', 'max_concurrency', 'cultivation'],
+            roots: ['inner', 'outer'],
+            cultivation: { min: 1, max: 9 },
+          },
+        },
+      })
       return
     }
     if (path === `${BASE}/room`) {

@@ -133,6 +133,45 @@
             <button class="primary danger" id="lan-disband" type="button">散阵</button>
           </div>
         </div>
+
+        <div class="lan-join">
+          <div class="lan-members-head">
+            <strong>入阵（作为仙徒）</strong>
+            <span class="muted" id="member-badge">未入阵</span>
+          </div>
+
+          <div id="member-idle">
+            <p class="hint">
+              入阵后，阵眼可以把师门任务派给这台机器，由本机 dsh 执行。默认单机，不广播、不寻阵。
+            </p>
+            <div class="row">
+              <button class="ghost" id="member-discover" type="button">寻阵</button>
+            </div>
+            <ul class="lan-rooms" id="member-rooms"></ul>
+            <p class="hint lan-empty is-hidden" id="member-rooms-empty">没有发现局域网里的阵。</p>
+          </div>
+
+          <div id="member-joined" class="is-hidden">
+            <div class="lan-room">
+              <div><span class="muted">阵名</span><strong id="member-room-name">—</strong></div>
+              <div><span class="muted">阵眼</span><span id="member-host">—</span></div>
+              <div><span class="muted">身份</span><span id="member-role">—</span></div>
+              <div><span class="muted">执行</span><span id="member-running">空闲</span></div>
+            </div>
+            <div class="lan-reviews is-hidden" id="member-reviews">
+              <div class="lan-members-head">
+                <strong>待我复核</strong>
+                <span class="muted" id="member-reviews-count"></span>
+              </div>
+              <ul class="lan-review-list" id="member-review-list"></ul>
+            </div>
+
+            <p class="lan-error is-hidden" id="member-error"></p>
+            <div class="row">
+              <button class="primary danger" id="member-leave" type="button">离阵</button>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
 

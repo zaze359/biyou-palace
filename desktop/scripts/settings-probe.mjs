@@ -28,6 +28,7 @@ const PAGE_SELECTOR = '[data-biyou="local-models"]'
 /** 插件渲染失败时的典型文案；正文里的「本地模型」是正常标题，不计入 */
 const ERROR_MARKERS = ['插件渲染失败', '渲染失败', 'Something went wrong', 'did not activate', 'failed to load']
 /** 首次启动的「预览版说明」确认按钮 */
+const ACCOUNT_MENU_LABEL = '账号菜单'
 const WELCOME_BUTTON = '继续'
 
 function sleep(ms) {
@@ -50,6 +51,30 @@ async function clickable(view, label) {
      node.click()
      return { found: true }`,
   )
+}
+
+/**
+ * 账号菜单 → 「设置」：菜单渲染有延迟，第一次点击可能落在 hydration 之前。
+ * 先纯轮询（避免把刚打开的菜单又点关），1.5 秒还没出现才补点一次。
+ */
+async function openSettingsItem(view) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) await clickable(view, ACCOUNT_MENU_LABEL)
+    const deadline = Date.now() + 1_500
+    while (Date.now() < deadline) {
+      const found = await evaluate(
+        view,
+        `const item = Array.from(document.querySelectorAll('[role="menuitem"], button'))
+           .find((node) => /^设置/.test((node.textContent || '').trim()))
+         if (!item) return { found: false }
+         item.click()
+         return { found: true, attempts: ${attempt + 1} }`,
+      )
+      if (found?.found) return found
+      await sleep(150)
+    }
+  }
+  return { found: false }
 }
 
 async function waitFor(view, body, timeoutMs = 4_000) {
@@ -95,16 +120,8 @@ export async function probeLocalModelsSettings(dshView, capture) {
 
     // 2. 打开设置：rc.5 的 web 壳把入口收在「账号菜单 → 设置（⌥⌘,）」，
     //    侧栏 footer 没有独立的设置按钮，快捷键 settings.open 在本壳也未注册。
-    steps.accountMenu = await clickable(dshView, '账号菜单')
-    await sleep(400)
-    steps.settings = await evaluate(
-      dshView,
-      `const item = Array.from(document.querySelectorAll('[role="menuitem"], button'))
-         .find((node) => /^设置/.test((node.textContent || '').trim()))
-       if (!item) return { found: false }
-       item.click()
-       return { found: true }`,
-    )
+    steps.accountMenu = await clickable(dshView, ACCOUNT_MENU_LABEL)
+    steps.settings = await openSettingsItem(dshView)
     await waitFor(
       dshView,
       `return { done: document.querySelector('[role="dialog"]') !== null }`,

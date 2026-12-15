@@ -44,4 +44,15 @@ contextBridge.exposeInMainWorld('biyou', {
     kick: (memberId) => ipcRenderer.invoke('lan:kick', memberId),
     onStatus: (callback) => subscribe('lan:status', callback),
   },
+
+  /** 仙徒侧：入阵后在本地执行派差（dsh headless） */
+  member: {
+    status: () => ipcRenderer.invoke('member:status'),
+    discover: () => ipcRenderer.invoke('member:discover'),
+    join: (options) => ipcRenderer.invoke('member:join', options),
+    leave: () => ipcRenderer.invoke('member:leave'),
+    /** 作为护道复核人决定任务 */
+    review: (ticketId, decision) => ipcRenderer.invoke('member:review', ticketId, decision),
+    onStatus: (callback) => subscribe('member:status', callback),
+  },
 })

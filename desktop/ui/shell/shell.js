@@ -4,6 +4,14 @@
  * 对话页由主进程用 WebContentsView 承载；切到「联阵」时隐藏该视图，
  * 让壳自己的联阵页占用主区。这里不 iframe、不往 dsh 页面注入脚本。
  */
+// 壳是唯一没有构建步骤的渲染层：留一份最后一次异常，冒烟可以直接读它。
+window.addEventListener("error", (event) => {
+  window.__biyouLastError = String(event.error?.stack || event.message || "unknown error");
+});
+window.addEventListener("unhandledrejection", (event) => {
+  window.__biyouLastError = String(event.reason?.stack || event.reason || "unhandled rejection");
+});
+
 const api = window.biyou
 
 const els = {
@@ -47,6 +55,21 @@ const els = {
   lanEmpty: document.getElementById('lan-empty'),
   lanRefresh: document.getElementById('lan-refresh'),
   lanDisband: document.getElementById('lan-disband'),
+  memberBadge: document.getElementById('member-badge'),
+  memberIdle: document.getElementById('member-idle'),
+  memberDiscover: document.getElementById('member-discover'),
+  memberRooms: document.getElementById('member-rooms'),
+  memberRoomsEmpty: document.getElementById('member-rooms-empty'),
+  memberJoined: document.getElementById('member-joined'),
+  memberRoomName: document.getElementById('member-room-name'),
+  memberHost: document.getElementById('member-host'),
+  memberRole: document.getElementById('member-role'),
+  memberRunning: document.getElementById('member-running'),
+  memberError: document.getElementById('member-error'),
+  memberLeave: document.getElementById('member-leave'),
+  memberReviews: document.getElementById('member-reviews'),
+  memberReviewsCount: document.getElementById('member-reviews-count'),
+  memberReviewList: document.getElementById('member-review-list'),
 }
 
 const STATUS_TEXT = {
@@ -60,6 +83,8 @@ let toastTimer = null
 let currentView = 'dialog'
 let lastDshStatus = null
 let lanSnapshot = null
+let memberStatus = null
+let discoveredRooms = []
 
 function toast(message) {
   els.toast.textContent = message
@@ -200,6 +225,102 @@ function renderMembers(members) {
   }
 }
 
+function showMemberError(message) {
+  els.memberError.textContent = message ?? ''
+  els.memberError.classList.toggle('is-hidden', !message)
+}
+
+function renderRooms(rooms) {
+  discoveredRooms = rooms
+  els.memberRooms.replaceChildren()
+  els.memberRoomsEmpty.classList.toggle('is-hidden', rooms.length > 0)
+  for (const room of rooms) {
+    const item = document.createElement('li')
+    item.className = 'lan-room-item'
+
+    const main = document.createElement('div')
+    main.className = 'lan-room-main'
+    const name = document.createElement('strong')
+    name.textContent = room.name || room.roomId
+    const meta = document.createElement('span')
+    meta.className = 'lan-room-meta'
+    const secure = room.mode === 'closed' ? '闭阵' : '开放阵'
+    meta.textContent = `${room.host || '未知阵主'} · ${room.players}/${room.capacity} · ${secure}`
+    main.append(name, meta)
+
+    const join = document.createElement('button')
+    join.type = 'button'
+    join.className = 'ghost'
+    join.dataset.roomId = room.roomId
+    join.textContent = '入阵'
+
+    item.append(main, join)
+    els.memberRooms.append(item)
+  }
+}
+
+function renderMember(status) {
+  memberStatus = status
+  if (!status) return
+  const joined = Boolean(status.joined)
+  els.memberBadge.textContent = joined ? '已入阵' : '未入阵'
+  els.memberBadge.classList.toggle('is-ok', joined)
+  els.memberIdle.classList.toggle('is-hidden', joined)
+  els.memberJoined.classList.toggle('is-hidden', !joined)
+  if (!joined) {
+    els.memberRooms.replaceChildren()
+    els.memberRoomsEmpty.classList.add('is-hidden')
+    return
+  }
+  els.memberRoomName.textContent = status.room_name || status.room_id || '—'
+  els.memberHost.textContent = status.host || '—'
+  els.memberRole.textContent = status.role === 'inner' ? '内门仙徒' : '外门仙徒'
+  renderMemberReviews(status.pending_reviews ?? [])
+  const running = status.running ?? []
+  els.memberRunning.textContent = running.length
+    ? `${running.length} 个任务：${running.map((item) => item.title || item.ticket_id).join('、')}`
+    : '空闲'
+  showMemberError(status.last_error ?? '')
+}
+
+function renderMemberReviews(reviews) {
+  const show = reviews.length > 0
+  els.memberReviews.classList.toggle('is-hidden', !show)
+  els.memberReviewsCount.textContent = show ? `${reviews.length} 个` : ''
+  els.memberReviewList.replaceChildren()
+  for (const review of reviews) {
+    const item = document.createElement('li')
+    item.className = 'lan-review'
+
+    const main = document.createElement('div')
+    main.className = 'lan-review-main'
+    const title = document.createElement('strong')
+    title.textContent = review.title || review.ticket_id
+    const meta = document.createElement('span')
+    meta.className = 'lan-member-meta'
+    meta.textContent = `品阶 ${review.tier ?? '?'} · ${review.risk ?? ''} · #${String(review.ticket_id).slice(-6)}`
+    main.append(title, meta)
+
+    const actions = document.createElement('div')
+    actions.className = 'lan-review-actions'
+    for (const [label, decision, className] of [
+      ['复核通过', 'accept', 'primary'],
+      ['驳回', 'reject', 'ghost'],
+    ]) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = className
+      button.dataset.reviewTicket = review.ticket_id
+      button.dataset.reviewDecision = decision
+      button.textContent = label
+      actions.append(button)
+    }
+
+    item.append(main, actions)
+    els.memberReviewList.append(item)
+  }
+}
+
 function renderLan(snapshot) {
   if (!snapshot) return
   lanSnapshot = snapshot
@@ -283,6 +404,15 @@ async function bootstrap() {
   renderDsh(await api.dsh.status())
   api.dsh.onStatus(renderDsh)
 
+  if (api.member) {
+    api.member.onStatus(renderMember)
+    try {
+      renderMember(await api.member.status())
+    } catch (error) {
+      toast(`读取入阵状态失败：${error.message}`)
+    }
+  }
+
   if (api.lan) {
     api.lan.onStatus(renderLan)
     try {
@@ -358,7 +488,7 @@ els.lanForm.addEventListener('submit', async (event) => {
   }
 })
 
-els.lanRefresh.addEventListener('click', () => refreshLan())
+els.lanRefresh.addEventListener('click', () => void refreshLan())
 
 els.lanDisband.addEventListener('click', async () => {
   if (!api?.lan) return
@@ -386,12 +516,94 @@ els.lanMembers.addEventListener('click', async (event) => {
   }
 })
 
+els.memberDiscover.addEventListener('click', async () => {
+  if (!api?.member) return
+  els.memberDiscover.disabled = true
+  showMemberError('')
+  try {
+    const result = await api.member.discover()
+    if (result?.ok === false) {
+      showMemberError(result.error?.message ?? '寻阵失败')
+      return
+    }
+    renderRooms(result.rooms ?? [])
+    if ((result.rooms ?? []).length === 0) toast('没有发现局域网里的阵')
+  } catch (error) {
+    showMemberError(error.message)
+  } finally {
+    els.memberDiscover.disabled = false
+  }
+})
+
+els.memberRooms.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-room-id]')
+  if (!button || !api?.member) return
+  const room = discoveredRooms.find((item) => item.roomId === button.dataset.roomId)
+  if (!room) return
+  let passcode
+  if (room.mode === 'closed') {
+    passcode = window.prompt(`「${room.name || room.roomId}」是闭阵，请输入阵符`)
+    if (passcode === null) return
+  }
+  button.disabled = true
+  showMemberError('')
+  try {
+    const result = await api.member.join({
+      host: room.address,
+      port: room.port,
+      roomId: room.roomId,
+      passcode,
+    })
+    if (result?.ok === false) {
+      showMemberError(result.error?.message ?? '入阵失败')
+      return
+    }
+    renderMember(result)
+    renderRooms([])
+    toast('已入阵')
+  } catch (error) {
+    showMemberError(error.message)
+  } finally {
+    button.disabled = false
+  }
+})
+
+els.memberReviewList.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-review-ticket]')
+  if (!button || !api?.member) return
+  button.disabled = true
+  try {
+    const result = await api.member.review(button.dataset.reviewTicket, button.dataset.reviewDecision)
+    if (result?.ok === false) {
+      showMemberError(result.error?.message ?? '复核失败')
+    } else {
+      toast(button.dataset.reviewDecision === 'accept' ? '已复核通过' : '已驳回')
+    }
+    renderMember(await api.member.status())
+  } catch (error) {
+    showMemberError(`复核失败：${error.message}`)
+  } finally {
+    button.disabled = false
+  }
+})
+
+els.memberLeave.addEventListener('click', async () => {
+  if (!api?.member) return
+  try {
+    renderMember(await api.member.leave())
+    toast('已离阵')
+  } catch (error) {
+    showMemberError(`离阵失败：${error.message}`)
+  }
+})
+
 // 双击顶栏空白处不应触发导航；hiddenInset 下系统已处理缩放，这里只挡住意外选择
 els.chrome.addEventListener('dblclick', (event) => {
   if (event.target === els.chrome) event.preventDefault()
 })
 
 bootstrap().catch((error) => {
+  window.__biyouBootError = String(error?.stack || error)
   if (currentView !== 'lan') showPanel('failed')
   els.failedMessage.textContent = `壳初始化失败：${error.message}`
 })

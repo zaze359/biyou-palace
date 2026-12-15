@@ -312,7 +312,9 @@ Authorization: Bearer <session_token>
 
 - 默认每 10 秒一次。
 - 租约 TTL 30 秒。
-- 连续 3 次未续租，阵主标记该仙徒 `offline`，回收其未完成任务并重派。
+- 连续 3 次未续租，阵主标记该仙徒 `offline`。**离线只表示联系不上，不重派在途任务**：
+  派差的存活标记降为 `unverifiable`，由观星台定夺；只有主动离阵、被踢或仙徒自己放弃才回收重派
+  （见 [阵内任务派发](./lan-task-dispatch.md) 第四节）。
 - 网络抖动时客户端指数退避重试；恢复后重新入阵或续租。
 
 ### 7.2 离线判定
@@ -404,13 +406,17 @@ data: {"member_id":"7b1c...","name":"客厅的手机","role":"outer"}
 | `member.offline` | 租约过期，标记离线 |
 | `member.kicked` | 被阵主踢出 |
 | `room.closed` | 阵主散阵 |
-| `task.assigned` | 可选；任务派发提示，具体任务见编排契约 |
+| `task.offered` | 有派差给你；载荷只带 `ticket_id` / `assignment_id`，正文走收件箱拉取 |
+| `task.open` | 出现可认领的悬赏 |
+| `task.canceled` | 阵主取消了派给你的任务 |
+| `approval.decided` | 阵眼已决定一次工具审批 |
 
 约定：
 
 - 每 15 秒发送一次 `: keepalive` 注释。
 - `member.kicked` / `room.closed` 发送后关闭该 SSE 连接。
-- 事件只用于通知；任务状态以编排契约为准。
+- 事件只用于通知；任务状态以 [阵内任务派发](./lan-task-dispatch.md) 为准。
+- 任务事件里不放任务正文：SSE 没有重放游标，断开期间的事件不会补发。
 
 ---
 
@@ -506,14 +512,16 @@ standalone
 | 契约 | 负责 |
 |---|---|
 | 本契约 | 发现、入阵、心跳、离阵、踢人、散阵 |
+| [阵内任务派发](./lan-task-dispatch.md) | 派差、认领、回禀、验收、熔断（`/lan/v1/tasks`） |
 | `node-agent-contract.md` | 节点推理端点 `/v1/health`、`/v1/models`、`/v1/chat/completions`、`/v1/embeddings` |
-| `orchestration-contract.md` | 师门任务、派差、回禀、道果、事件 |
+| `agent-contract.md` | 仙箓、师门令、因果簿与 `/agent/v1/*` 目标形态 |
+| `orchestration-contract.md` | 一次请求如何拆步骤、经 NewAPI 在节点上推理并聚合 |
 
 入阵成功后：
 
 - 阵主为仙徒分配 `member_id`；
 - 仙徒的 `agent` 能力写入阵主玉册；
-- 任务派发使用编排契约，`member_id` 作为 `agent_id` 使用；
+- 任务派发见 [阵内任务派发](./lan-task-dispatch.md)，`member_id` 作为 `agent_id` 使用；
 - 本契约不定义任务内容。
 
 ---

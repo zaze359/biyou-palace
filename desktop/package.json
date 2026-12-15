@@ -30,7 +30,11 @@
     "plugin:link": "node scripts/link-plugin.mjs",
     "plugin:check": "node scripts/link-plugin.mjs --check",
     "test:local-models": "node packages/biyou-local-models/test/unit/run.mjs && node packages/biyou-local-models/test/integration/run.mjs",
-    "test:lan": "node --test electron/lan-host/test/lan-host.test.mjs",
+    "test": "npm run test:lan && npm run test:member && npm run test:drill",
+    "test:lan": "node --test electron/lan-host/test/*.test.mjs",
+    "test:member": "node --test electron/lan-member/test/*.test.mjs",
+    "test:drill": "node scripts/lan-drill.mjs",
+    "drill:lan": "node scripts/lan-drill.mjs",
     "test:s7": "node --test electron/dsh/test/s7.test.mjs electron/dsh/test/provision.test.mjs",
     "test:build": "node --test scripts/test/artifact-hash.test.mjs scripts/test/shasums.test.mjs"
   },
