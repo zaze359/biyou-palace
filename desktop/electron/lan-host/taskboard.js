@@ -395,6 +395,7 @@ export class TaskBoard {
       updatedAt: utcNowIso(now),
     }
     this.tickets.set(ticket.ticketId, ticket)
+    this.#event(ticket, 'created', `${kind} · ${risk} · tier ${tier}`)
 
     const assignTo =
       typeof input.assign_to === 'string' && input.assign_to.trim() ? input.assign_to.trim() : ''
@@ -442,6 +443,17 @@ export class TaskBoard {
     if (!Number.isFinite(expiresAt) || expiresAt <= now) {
       throw new BoardError(409, 'mandate_expired', '师门令已过期，需要重新签发')
     }
+  }
+
+  /** 任务时间线：只保留最近 50 条，进视图/历史时再截断。 */
+  #event(ticket, type, detail = '') {
+    if (!Array.isArray(ticket.events)) ticket.events = []
+    ticket.events.push({
+      at: utcNowIso(this.clock()),
+      type,
+      detail: String(detail ?? '').slice(0, 200),
+    })
+    if (ticket.events.length > 50) ticket.events.splice(0, ticket.events.length - 50)
   }
 
   #priceFor(usage) {
@@ -565,6 +577,7 @@ export class TaskBoard {
       })
     }
     this.startAttempt(ticket, member, 'host', now)
+    this.#event(ticket, 'offered', member.name)
     return { ticket: this.ticketView(ticket) }
   }
 
@@ -583,6 +596,7 @@ export class TaskBoard {
       })
     }
     this.startAttempt(ticket, member, 'claim', now)
+    this.#event(ticket, 'claimed', member.name)
     return { ticket: this.ticketView(ticket) }
   }
 
@@ -655,6 +669,7 @@ export class TaskBoard {
     if (ticket.status === 'offered') ticket.status = 'accepted'
     ticket.revision += 1
     ticket.updatedAt = utcNowIso(now)
+    this.#event(ticket, 'accepted', member.name)
     this.touch()
     return { assignment: this.assignmentView(assignment), ticket: this.ticketView(ticket) }
   }
@@ -741,6 +756,7 @@ export class TaskBoard {
       ticket.budgetStatus = this.#evaluateBudget(ticket)
     }
     ticket.updatedAt = report.at
+    this.#event(ticket, `report.${status}`, report.summary)
 
     if (status === 'progress') {
       // blocked 也能回到 running：仙徒拿到答复后继续干活，看板不该一直挂着「等人」。
@@ -908,6 +924,7 @@ export class TaskBoard {
     ticket.result = { decision: 'canceled', note: optionalText(reason, 'reason', 1_000), at: utcNowIso(now) }
     ticket.revision += 1
     ticket.updatedAt = ticket.result.at
+    this.#event(ticket, 'canceled', ticket.result.note)
     this.archiveTicket(ticket, 'canceled')
     this.#failDependents(ticket.ticketId, 'canceled')
     this.touch()
@@ -947,6 +964,7 @@ export class TaskBoard {
       }
       ticket.revision += 1
       ticket.updatedAt = ticket.result.at
+      this.#event(ticket, 'rejected', ticket.result.note)
       this.archiveTicket(ticket, guard ? 'guardian_rejected' : 'verified')
       this.#failDependents(ticket.ticketId, 'rejected')
       this.touch()
@@ -958,6 +976,11 @@ export class TaskBoard {
       ticket.status = 'verifying'
       ticket.reviewerMemberId = this.#pickReviewer(ticket, assignment)
       ticket.reviewError = ticket.reviewerMemberId ? null : 'no_reviewer'
+      this.#event(
+        ticket,
+        'verifying',
+        ticket.reviewerMemberId ? `复核人 ${ticket.reviewerMemberId}` : '没有合格复核人',
+      )
       if (ticket.reviewerMemberId) {
         this.room.publish(ticket.reviewerMemberId, {
           type: 'review.requested',
@@ -1032,6 +1055,7 @@ export class TaskBoard {
       }
       ticket.revision += 1
       ticket.updatedAt = ticket.result.at
+      this.#event(ticket, 'rejected', ticket.result.note)
       this.archiveTicket(ticket, 'guardian_rejected')
       this.#failDependents(ticket.ticketId, 'rejected')
       this.touch()
@@ -1069,6 +1093,7 @@ export class TaskBoard {
     }
     ticket.revision += 1
     ticket.updatedAt = ticket.result.at
+    this.#event(ticket, 'completed', `reviewer=${reviewer.kind}`)
     this.archiveTicket(ticket, guarded ? 'verified_guarded' : 'verified')
     if (ticket.status === 'completed') this.#releaseDependents(ticket.ticketId)
     else this.#failDependents(ticket.ticketId, 'failed')
@@ -1104,6 +1129,7 @@ export class TaskBoard {
         },
       })
     }
+    this.#event(ticket, 'answered', text)
     this.touch(now)
     return { ticket: this.ticketView(ticket) }
   }
@@ -1154,6 +1180,7 @@ export class TaskBoard {
       }
       ticket.revision += 1
       ticket.updatedAt = ticket.result.at
+      this.#event(ticket, 'authorization_denied', ticket.result.note)
       this.archiveTicket(ticket, 'authorization_denied')
       this.#failDependents(ticket.ticketId, 'authorization_denied')
       this.touch(now)
@@ -1162,6 +1189,7 @@ export class TaskBoard {
 
     const previousMemberId = assignment?.memberId ?? null
     ticket.execution.danger = true
+    this.#event(ticket, 'authorized', note)
     ticket.status = 'pending'
     ticket.revision += 1
     ticket.updatedAt = utcNowIso(now)
@@ -1222,6 +1250,7 @@ export class TaskBoard {
       reports: reports.slice(-MAX_HISTORY_REPORTS),
       reviewer: ticket.result?.reviewer ?? null,
       mandate_id: ticket.mandate?.mandate_id ?? null,
+      events: (ticket.events ?? []).slice(-30),
     }
     ticket.historyId = record.history_id
     this.historyRecords.push(record)
@@ -1316,6 +1345,7 @@ export class TaskBoard {
       }
       ticket.revision += 1
       ticket.updatedAt = ticket.result.at
+      this.#event(ticket, 'expired', ticket.result.note)
       this.archiveTicket(ticket, byMandate ? 'mandate_expired' : 'deadline_exceeded')
       this.#failDependents(ticket.ticketId, byMandate ? 'mandate_expired' : 'deadline_exceeded')
       changed += 1
@@ -1525,6 +1555,7 @@ export class TaskBoard {
         budget: isPlainObject(raw.budget) ? { ...raw.budget } : {},
         deadlineAt: typeof raw.deadlineAt === 'string' ? raw.deadlineAt : null,
         status: 'pending',
+        events: [],
         dependsOn: tolerantList(raw.dependsOn, 16, 128),
         desiredAssignee: null,
         currentAssignmentId: null,
@@ -1539,6 +1570,7 @@ export class TaskBoard {
         updatedAt: utcNowIso(now),
       }
       this.tickets.set(ticket.ticketId, ticket)
+      this.#event(ticket, 'restored', '从任务板存档接回')
       restored.push(ticket)
     }
 
@@ -1700,6 +1732,7 @@ export class TaskBoard {
       required_tools: ticket.requiredTools,
       depends_on: ticket.dependsOn,
       mandate: ticket.mandate ?? null,
+      events: (ticket.events ?? []).slice(-30),
       execution: {
         host_member_id: ticket.execution.hostMemberId,
         host_device_id: ticket.execution.hostDeviceId,

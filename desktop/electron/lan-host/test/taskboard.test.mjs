@@ -1290,6 +1290,49 @@ test('师门令：创建即签发不可变授权，到期自动收口', { timeou
   }
 })
 
+test('任务时间线：记录创建、派差、回禀与验收', { timeout: 30_000 }, async () => {
+  const { host, base, roomId, hostToken } = await startHost()
+  try {
+    const worker = await join(base, roomId, 'timeline', agent({ skills: ['chat'], max_concurrency: 2 }))
+    const created = await createTask(base, hostToken, {
+      title: '时间线任务',
+      kind: 'inference',
+      assign_to: worker.memberId,
+    })
+    const ticketId = created.body.ticket.ticket_id
+    const assignmentId = created.body.ticket.assignment.assignment_id
+    await call(base, 'POST', `/lan/v1/assignments/${assignmentId}/accept`, { token: worker.token })
+    await call(base, 'POST', `/lan/v1/assignments/${assignmentId}/reports`, {
+      token: worker.token,
+      body: { status: 'done', summary: '交付' },
+    })
+    const reported = await waitFor(async () => {
+      const board = await call(base, 'GET', '/lan/v1/board', { hostToken })
+      const ticket = board.body.board.tickets.find((item) => item.ticket_id === ticketId)
+      return ticket?.status === 'reported' ? ticket : null
+    })
+    assert.ok(reported, '应回禀')
+
+    await call(base, 'POST', `/lan/v1/tasks/${ticketId}/verify`, {
+      hostToken,
+      body: { decision: 'accept' },
+    })
+    const board = await call(base, 'GET', '/lan/v1/board', { hostToken })
+    const ticket = board.body.board.tickets.find((item) => item.ticket_id === ticketId)
+    const types = ticket.events.map((event) => event.type)
+    for (const expected of ['created', 'offered', 'accepted', 'report.done', 'completed']) {
+      assert.ok(types.includes(expected), `时间线缺少 ${expected}：${types.join(',')}`)
+    }
+    assert.ok(ticket.events.every((event) => Number.isFinite(Date.parse(event.at))), '每条都要有时间')
+
+    const history = await call(base, 'GET', '/lan/v1/history', { hostToken })
+    const record = history.body.history.records.find((item) => item.ticket_id === ticketId)
+    assert.ok(record.events.some((event) => event.type === 'completed'), '历史应带时间线')
+  } finally {
+    await host.stop()
+  }
+})
+
 test('护道复核：洪阶与破阵要两次确认才结道果', { timeout: 30_000 }, async () => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'biyou-guard-'))
   let first = null

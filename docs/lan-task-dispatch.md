@@ -40,6 +40,7 @@
 | `required_skills` / `required_tools` | string[] | 必须被仙徒自述覆盖 |
 | `depends_on` | string[] | 前置师门任务；未完成时本任务停在 `blocked` |
 | `mandate` | object | 师门令：范围、法宝、数据边界、预算、到期；创建时签发，不可修改 |
+| `events` | array | 任务时间线（创建/派差/领命/回禀/授权/验收…），最多 50 条，视图取最近 30 条 |
 | `status` | 见 2.3 | |
 | `current_assignment_id` | string \| null | 在途派差；中断/放弃后置空，最近一次尝试仍可查 |
 | `failure_count` | integer | 连续派差失败次数，达 3 熔断 |
@@ -146,7 +147,7 @@ ticket：pending ──派差/认领──▶ offered ──领命──▶ acce
 
 - 成本 = `(input - cacheRead) × input价 + cacheRead × cache_read价 + output × output价`；
   没给 `cache_read` 时按 `input` 价计，不会凭空打折。
-- 任务视图新增 `usage` 与 `budget_status: {status, ratio, checks, cost, currency}`；
+- 任务视图新增 `events`（时间线）与 `usage` / `budget_status: {status, ratio, checks, cost, currency}`；
   `status` 为 `ok` / `warning` / `exceeded` / `unknown`。
 - 预算超限**不自动拒绝**：任务照常进入 `reported`，由阵眼验收时决定接受还是驳回；
   看板会显示「预算超限」。

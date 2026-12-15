@@ -339,7 +339,7 @@ FormationHost
 - 刷新与散阵（散阵前二次确认）。
 
 ```bash
-npm run test:lan     # 47 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
+npm run test:lan     # 48 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
 python3 scripts/lan_formation_acceptance.py   # 协议回归（Python 参考实现）
 npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵；含 UI 切换与截图
 ```
@@ -393,7 +393,8 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **观星台在 dsh 插件里**（侧栏「观星台」）：三个标签「任务 / 功德 / 历史」。任务页是表单 + 列表 +
   通过/驳回/取消/授权/允许一次；功德页是累计功德、仙徒功德榜与最近入账记录；
   历史页是终态任务快照，展开可见每次尝试的完整回禀。
-  任务行点「详情」可看目标、工作区/隔离模式、依赖、截止、token 用量与预算、提问与审批、以及全部回禀。
+  任务行点「详情」可看目标、工作区/隔离模式、依赖、截止、token 用量与预算、提问与审批、
+  任务时间线与全部回禀。
   壳的联阵页只管开阵、入阵与成员，不再承载业务面板（D5 归属标准）。
 - **数据通道**：Electron 主进程起一个只绑回环的桥（`electron/lan-bridge.js`），
   把地址与一次性令牌写进 `<userData>/lan-bridge.json`（0600）；dsh 插件的 Host half 读它，

@@ -85,6 +85,11 @@ window.__ModuleLoader__.load({
 
     const CLOSED = new Set(["completed", "failed", "canceled"]);
 
+    const fmtTime = (value) => {
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString("zh-CN", { hour12: false }) : "";
+    };
+
     const BUDGET_LABEL = {
       ok: "预算内",
       warning: "预算预警",
@@ -654,6 +659,20 @@ window.__ModuleLoader__.load({
                             .join("；"),
                         )
                       : null,
+                    h(
+                      "div",
+                      { className: "bo-report" },
+                      h("div", { className: "bo-k" }, "时间线"),
+                      (ticket.events ?? []).length === 0
+                        ? h("div", { className: "bo-meta" }, "暂无记录")
+                        : (ticket.events ?? []).map((event) =>
+                            h(
+                              "div",
+                              { key: `${event.at}-${event.type}` },
+                              `${fmtTime(event.at)} ${event.type}${event.detail ? `：${event.detail}` : ""}`,
+                            ),
+                          ),
+                    ),
                     h(
                       "div",
                       { className: "bo-report" },
