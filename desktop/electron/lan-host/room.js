@@ -286,6 +286,8 @@ export class Room extends EventEmitter {
       status: 'active',
     }
     this.members.set(member.memberId, member)
+    // 跨阵接回的任务可能在等这台设备：入阵即绑定。
+    this.tasks.bindWorkspacesFor(member)
 
     this.broadcast({
       type: 'member.joined',

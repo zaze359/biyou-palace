@@ -135,6 +135,8 @@ async function handleRequest(req, res, { room, hostToken, keepAliveMs, maxBodyBy
           'POST /lan/v1/members/{member_id}/kick',
           'POST /lan/v1/disband',
           'GET /lan/v1/board',
+          'GET /lan/v1/board/export',
+          'POST /lan/v1/board/import',
           'POST /lan/v1/tasks',
           'GET /lan/v1/tasks/inbox',
           'POST /lan/v1/tasks/{ticket_id}/claim',

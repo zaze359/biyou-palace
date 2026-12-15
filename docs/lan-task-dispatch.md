@@ -474,6 +474,20 @@ agent --tools/call--> ask_shifu {question}
 - 提示词会明确要求「缺少信息或有多个方案时调用 ask_shifu，不要自己猜」。
 - 回退执行器（`BIYOU_MEMBER_RUNNER=headless`）没有 MCP，提问能力不可用。
 
+### 7.7 跨阵接回
+
+```http
+GET  /lan/v1/board/export        # 阵主：导出当前任务板快照
+POST /lan/v1/board/import        # 阵主：导入另一阵的快照 { "board": <snapshot> }
+```
+
+- 成员 id 是阵内局部的，导入后 **workspace 任务按 `device_id` 重新绑定**；
+- 目标设备还没入阵时先留空（`host_member_id = null`），任务停在 `pending`，
+  等该设备入阵时自动绑定并回到悬赏；
+- 别的设备认领 workspace 任务仍返回 `409 ticket_needs_binding`；
+- 导入会重新签发 24 小时师门令，旧令不跨阵复用；
+- 导入不改变源阵的任何东西（快照是拷贝，源阵需要自己继续或清理）。
+
 ---
 
 ## 八、落盘与归档

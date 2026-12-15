@@ -80,6 +80,7 @@ export async function handleTaskRequest(req, res, { room, hostToken, maxBodyByte
   }
   const isTaskPath =
     path === `${BASE}/board` ||
+    path.startsWith(`${BASE}/board/`) ||
     path === `${BASE}/tasks` ||
     path === `${BASE}/merit` ||
     path === `${BASE}/history` ||
@@ -92,6 +93,13 @@ export async function handleTaskRequest(req, res, { room, hostToken, maxBodyByte
   const assignmentMatch = path.match(ASSIGNMENT_PATH)
 
   if (req.method === 'GET') {
+    if (path === `${BASE}/board/export`) {
+      if (!hostOrReject(req, res, hostToken)) return true
+      const board = room.tasks.exportState({ roomName: room.name })
+      sendJson(res, 200, { ok: true, board })
+      return true
+    }
+
     if (path === `${BASE}/board`) {
       if (!hostOrReject(req, res, hostToken)) return true
       const board = { room_id: room.roomId, ...room.tasks.snapshot() }
@@ -180,6 +188,22 @@ export async function handleTaskRequest(req, res, { room, hostToken, maxBodyByte
 
   if (req.method !== 'POST') {
     fail(res, 404, 'not_found', '端点不存在')
+    return true
+  }
+
+  // ── 阵主：跨阵接回 ──────────────────────────────────────
+  if (path === `${BASE}/board/import`) {
+    if (!hostOrReject(req, res, hostToken)) return true
+    const body = await readBody(req, res, maxBodyBytes)
+    if (!body) return true
+    const state = body.board ?? body
+    if (!state || typeof state !== 'object' || state.version !== 1 || !Array.isArray(state.tickets)) {
+      fail(res, 400, 'invalid_board', '任务板快照必须是 version=1 且带 tickets 数组')
+      return true
+    }
+    const restored = boardCall(res, () => room.tasks.importExternalState(state))
+    if (restored === undefined) return true
+    sendJson(res, 200, { ok: true, restored })
     return true
   }
 

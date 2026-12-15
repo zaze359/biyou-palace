@@ -1307,6 +1307,58 @@ export class TaskBoard {
     }
   }
 
+  /**
+   * 跨阵接回：导入另一阵的任务板快照。
+   * 成员 id 是阵内局部的，所以 workspace 任务按 device_id 重新绑定；
+   * 目标设备不在本阵时先留空，等它入阵后再绑。
+   */
+  importExternalState(state, { now = this.clock() } = {}) {
+    const before = new Set(this.tickets.keys())
+    const count = this.importState(state, { now })
+    if (count === 0) return 0
+    let rebound = 0
+    for (const ticket of this.tickets.values()) {
+      if (before.has(ticket.ticketId)) continue
+      if (ticket.kind !== 'workspace') continue
+      if (this.room.getMember(ticket.execution.hostMemberId)) continue
+      const match = this.#memberByDevice(ticket.execution.hostDeviceId)
+      if (!match) {
+        ticket.execution.hostMemberId = null
+        continue
+      }
+      ticket.execution.hostMemberId = match.memberId
+      this.#event(ticket, 'rebound', match.name ?? match.memberId)
+      rebound += 1
+    }
+    if (rebound > 0) this.touch(now)
+    return count
+  }
+
+  /** 设备入阵后，把等它的 workspace 任务绑回来。 */
+  bindWorkspacesFor(member, { now = this.clock() } = {}) {
+    if (!member?.deviceId) return 0
+    let bound = 0
+    for (const ticket of this.tickets.values()) {
+      if (ticket.kind !== 'workspace') continue
+      if (ticket.execution.hostDeviceId !== member.deviceId) continue
+      if (this.room.getMember(ticket.execution.hostMemberId)) continue
+      ticket.execution.hostMemberId = member.memberId
+      this.#event(ticket, 'rebound', member.name ?? member.memberId)
+      if (ticket.status === 'pending') this.announceOpen(ticket)
+      bound += 1
+    }
+    if (bound > 0) this.touch(now)
+    return bound
+  }
+
+  #memberByDevice(deviceId) {
+    if (!deviceId) return null
+    for (const member of this.room.members?.values?.() ?? []) {
+      if (member.status === 'active' && member.deviceId === deviceId) return member
+    }
+    return null
+  }
+
   /** 截止时间到点：在途派差中断、任务失败、下游连坐。返回处理条数。 */
   expireDeadlines(now = this.clock()) {
     let changed = 0

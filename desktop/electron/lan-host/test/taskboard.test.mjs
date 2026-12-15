@@ -1333,6 +1333,82 @@ test('任务时间线：记录创建、派差、回禀与验收', { timeout: 30_
   }
 })
 
+test('跨阵接回：按 device_id 重绑，别的设备不能领', { timeout: 30_000 }, async () => {
+  const dirA = mkdtempSync(joinPath(tmpdir(), 'biyou-xa-'))
+  const dirB = mkdtempSync(joinPath(tmpdir(), 'biyou-xb-'))
+  const devA = { device_id: 'fixed-dev-1', name: '甲机', platform: 'desktop', app_version: '0.1.0' }
+  const devB = { device_id: 'fixed-dev-2', name: '乙机', platform: 'desktop', app_version: '0.1.0' }
+  const first = await startHost({ name: '甲阵' }, { dataDir: dirA })
+  let second = null
+  try {
+    const joinedA = await call(first.base, 'POST', '/lan/v1/join', {
+      body: joinBody(first.roomId, devA, agent()),
+    })
+    assert.equal(joinedA.status, 200)
+    const memberA = joinedA.body.member_id
+    const tokenA = joinedA.body.session_token
+
+    const workspace = await createTask(first.base, first.hostToken, {
+      title: '甲机的活',
+      kind: 'workspace',
+      execution: { host_member_id: memberA, paths: ['/tmp/proj'] },
+      assign_to: memberA,
+    })
+    const inference = await createTask(first.base, first.hostToken, {
+      title: '推理活',
+      kind: 'inference',
+    })
+    assert.equal(workspace.status, 201)
+    assert.equal(inference.status, 201)
+
+    const exported = await call(first.base, 'GET', '/lan/v1/board/export', { hostToken: first.hostToken })
+    assert.equal(exported.status, 200)
+    assert.equal(exported.body.board.version, 1)
+    await first.host.stop()
+
+    second = await startHost({ name: '乙阵' }, { dataDir: dirB })
+    const imported = await call(second.base, 'POST', '/lan/v1/board/import', {
+      hostToken: second.hostToken,
+      body: { board: exported.body.board },
+    })
+    assert.equal(imported.status, 200)
+    assert.equal(imported.body.restored, 2)
+
+    let board = await call(second.base, 'GET', '/lan/v1/board', { hostToken: second.hostToken })
+    const importedWorkspace = board.body.board.tickets.find((item) => item.title === '甲机的活')
+    assert.equal(importedWorkspace.execution.host_member_id, null, '设备不在阵中时先留空')
+    assert.equal(importedWorkspace.status, 'pending')
+
+    // 别的设备不能领
+    const joinedB = await call(second.base, 'POST', '/lan/v1/join', {
+      body: joinBody(second.roomId, devB, agent()),
+    })
+    const denied = await call(second.base, 'POST', `/lan/v1/tasks/${importedWorkspace.ticket_id}/claim`, {
+      token: joinedB.body.session_token,
+    })
+    assert.equal(denied.status, 409)
+    assert.equal(denied.body.error.code, 'ticket_needs_binding')
+
+    // 原设备入阵 → 自动重绑，可以领
+    const joinedSame = await call(second.base, 'POST', '/lan/v1/join', {
+      body: joinBody(second.roomId, devA, agent()),
+    })
+    board = await call(second.base, 'GET', '/lan/v1/board', { hostToken: second.hostToken })
+    const rebound = board.body.board.tickets.find((item) => item.title === '甲机的活')
+    assert.equal(rebound.execution.host_member_id, joinedSame.body.member_id)
+
+    const claimed = await call(second.base, 'POST', `/lan/v1/tasks/${rebound.ticket_id}/claim`, {
+      token: joinedSame.body.session_token,
+    })
+    assert.equal(claimed.status, 200)
+    assert.equal(claimed.body.ticket.assignment.member_id, joinedSame.body.member_id)
+  } finally {
+    if (second) await second.host.stop()
+    rmSync(dirA, { recursive: true, force: true })
+    rmSync(dirB, { recursive: true, force: true })
+  }
+})
+
 test('护道复核：洪阶与破阵要两次确认才结道果', { timeout: 30_000 }, async () => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'biyou-guard-'))
   let first = null
