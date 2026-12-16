@@ -41,24 +41,6 @@ test('shell.js 引用的元素 id 都在 index.html 里', () => {
   assert.deepEqual(missing, [], `shell.js 引用了不存在的 id：${missing.join(', ')}`)
 })
 
-test('壳不再承载任务面板：任务归 dsh 插件', () => {
-  const html = read('index.html')
-  const script = read('shell.js')
-  for (const id of ['lan-task-form', 'lan-task-list', 'lan-tasks-count', 'lan-restore']) {
-    assert.equal(html.includes(`id="${id}"`), false, `壳里不应再有 #${id}`)
-  }
-  assert.equal(/lanTaskForm|lanTaskList|renderTasks/.test(script), false, '壳脚本不应再处理任务板')
-})
-
-test('观星台在 dsh 插件里注册：sidebar.panellist + main keyed', () => {
-  const client = readFileSync(join(shellDir, '..', '..', 'packages', 'biyou-plugin', 'lib', 'client.js'), 'utf8')
-  assert.match(client, /"data-biyou": "observe"/)
-  assert.match(client, /name: "main", key: PANEL_ID/)
-  assert.match(client, /name: "sidebar\.panellist", id: PANEL_ID/)
-  assert.match(client, /\/api\/biyou-lan\/state/)
-  assert.match(client, /\/api\/biyou-lan\/action/)
-})
-
 test('壳内有观星台（任务/功德/历史）', () => {
   const html = read('index.html')
   for (const id of ['state-tasks', 'task-list', 'task-form', 'tasks-tabs', 'tasks-merit', 'tasks-history']) {
@@ -101,12 +83,4 @@ test('入阵页有成员端复核界面', () => {
   const script = read('shell.js')
   assert.match(script, /renderMemberReviews/)
   assert.match(script, /api\.member\.review\(/)
-})
-
-test('插件 Host 暴露同源桥接路由', () => {
-  const index = readFileSync(join(shellDir, '..', '..', 'packages', 'biyou-plugin', 'lib', 'index.js'), 'utf8')
-  assert.match(index, /\/api\/biyou-lan\/state/)
-  assert.match(index, /\/api\/biyou-lan\/action/)
-  assert.match(index, /lan-bridge\.json/)
-  assert.match(index, /requestRejection/)
 })

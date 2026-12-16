@@ -310,23 +310,22 @@ reported|verifying --verify reject--> failed（护道阶段驳回记 guardian_re
 | `approval.decided` | 请求审批的仙徒 | 阵眼已决定那条工具审批 `{assignment_id, approval_id, status, note}` |
 
 `board` 全量快照通过 `GET /lan/v1/board` 拉取；阵主侧的状态栏由 `FormationHost.snapshot().board`
-（`seq` / `counts` / `needs_action`）驱动，不逐条推送。dsh 插件的观星台打开时每 2 秒拉一次看板，
+（`seq` / `counts` / `needs_action`）驱动，不逐条推送。壳内观星台打开时每 3 秒拉一次看板，
 因为 `progress` 不推事件。
 
 ### 5.1 数据通道
 
-观星台在 dsh 插件里，拿不到 Electron IPC，所以走三层：
+观星台已迁入壳，壳内直接走 IPC；阵灵工具（dsh agent）走 loopback 桥：
 
 ```text
-dsh 页面 → 同源 /api/biyou-lan/{state,action}（插件 Host half）
-        → loopback http://127.0.0.1:<port>（Electron 主进程 lan-bridge.js）
-        → FormationHost 的 board/task 方法
+壳页面 → lan:action IPC（Electron 主进程，复用同一张动作白名单）→ FormationHost
+阵灵   → <userData>/lan-bridge.json → loopback /action → FormationHost
 ```
 
-- 桥每次启动生成新令牌，写 `<userData>/lan-bridge.json`（0600）；令牌只留在插件 Host 进程，不下发页面。
-- 桥只绑回环、只认白名单动作（`board`/`createTask`/`cancelTask`/`verifyTask`/`authorizeTask`/
-  `decideApproval`/`taskReports`/`restoreBoard`）。
-- 插件 Host 的同源路由复用 dsh 的 `connection.requestRejection` 栅栏，请求体上限 256KB。
+- 桥每次启动生成新令牌，写 `<userData>/lan-bridge.json`（0600）；令牌只留在主进程，不下发页面。
+- 动作白名单：`board`/`createTask`/`cancelTask`/`verifyTask`/`authorizeTask`/
+  `decideApproval`/`taskReports`/`merit`/`history`/`restoreBoard`/`answerQuestion`。
+- 桥只绑回环；`/action` 之外没有通用转发。
 
 ---
 

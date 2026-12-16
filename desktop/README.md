@@ -47,13 +47,14 @@ desktop/
 │       ├── http-primitives.js  sendJson/readJson/鉴权小工具
 │       ├── discovery.js   UDP 广播公告与 discover 响应
 │       └── util.js        常量、地址判断、Argon2id、令牌
-├── lan-bridge.js          观星台数据桥：loopback HTTP，给 dsh 插件读任务板
+├── lan-bridge.js          阵务数据桥：loopback HTTP，给阵灵工具读任务板
 ├── lan-member/            仙徒侧：入阵、拉收件箱、执行、回禀
 │   ├── client.js          寻阵(UDP)/入阵/心跳/收件箱/领命/回禀/离阵 + SSE
 │   ├── runner.js          dsh headless --json 执行器（事件→进度、取消、凭据探测）
 │   └── index.js           MemberHost：轮询、自动领命、执行、回禀、遗留派差回收
 ├── ui/shell/              品牌壳：顶栏、状态、启动/失败/就绪三态
-├── packages/biyou-plugin/ 碧游宫 dsh 客户端插件（状态浮层；侧栏保留 deepseek 官方品牌）
+├── packages/biyou-warden/ 阵灵工具插件（formation_*，web 与 acp 两个 profile 都挂）
+├── packages/biyou-local-models/ 本地模型插件
 ├── packages/biyou-local-models/ 本地模型插件（运行时 / GGUF / llama-server / provider）
 ├── runtime/home/profiles/biyou/   dsh profile 模板（bundles + 补丁层）
 ├── assets/
@@ -191,72 +192,28 @@ dsh 官方插件，是碧游宫基于 dsh 契约编写、挂进自己 profile �
 （对话 = 承载 dsh 视图、联阵 = 联阵页）。原「观星台 / 功德殿 / 藏经阁」三个导航是
 点开只弹「后置阶段交付」的占位，按归属标准属于要进 dsh 界面能力的业务，一律归
 dsh 插件 slot，不再以壳导航名义存在；`shell.js` 对未知 entry 直接忽略，不再弹占位提示。
-冒烟 `report.shell.navEntries` 锁定为 `["dialog","lan"]`、`deferredNav` 为空数组，
-防止后置入口悄悄回到壳里。
+冒烟 `report.shell.navEntries` 锁定为 `["chat","tasks","dialog","lan"]`、`deferredNav` 为空数组。
+
+**2026-12-16 起观星台已迁入壳**（`#state-tasks`），dsh 插件里的面板随之移除；
+「控制台」只保留设置、本地模型与 dsh 原生对话。
 
 完整论证见 `.trellis/tasks/11-21-desktop-client/design.md` 文末「归属与交互边界」。
 
-### 碧游宫插件（`packages/biyou-plugin`）
+### 阵灵工具（`packages/biyou-warden`）
 
-品牌、观星台、功德殿、状态浮层不做成"第二个壳"，而是做成 **dsh 客户端插件**，
-注册进上游已有的 slot。这样会话、工作区、设置仍归上游所有，我们只贡献自己那几格。
-
-> 2026-11-22 范围调整：单机首版直接使用 dsh 原生 Agent，**观星台/功德殿面板后置**；
-> 当前插件只承载运行状态浮层。侧栏品牌位由 dsh-web-app 的 `ui-brand-official` 占用，
-> 保持 deepseek 官方发行版外观；碧游宫品牌不再占用这两个 slot。
-> 任务外壳/账本同理后置，见任务 `11-21-desktop-client`。
+观星台迁入壳后，dsh 侧只保留工具能力：
 
 ```text
-packages/biyou-plugin/
-├── package.json   exports["./client"] + dsh.client{platform:"web", inject:[...]}
+packages/biyou-warden/
+├── package.json   Host-only，inject: ["tools"]
 └── lib/
-    ├── index.js   node half：apply() 为空，只为了让插件成为正常 Cordis row
-    └── client.js  browser half：window.__ModuleLoader__.load({id, factory}) 包着的
-                   CJS factory，末尾 exports.apply / exports.inject
+    ├── index.js        注册 formation_status / formation_ticket / formation_dispatch / formation_cancel
+    └── warden-tools.js 参数映射与错误透传（单测覆盖）
 ```
 
-用的 slot（rc.5 实测存在）：
-
-| slot | 当前用途 |
-|---|---|
-| `shell.overlay` | 右下角「碧游宫 · 就绪 / 连接中 / 已断开」状态 pill（跟随 dsh 连接状态） |
-| `sidebar.brand.mark` / `brand.name` | 碧游宫插件**不占用**；由 dsh-web-app 的 `ui-brand-official` 提供 deepseek 官方 mark / wordmark |
-| `main`（keyed）+ `sidebar.panellist` | 预留：观星台 / 功德殿（后置，单机首版不实现） |
-
-产物格式是 dsh 自有的同步加载格式，**不是标准 ESM**：`window.__ModuleLoader__.load`
-拿到的 factory 里 `require("react")` 由宿主提供，所以 lib 下的文件是手写的、可直接运行，
-不需要打包器。改完 `lib/` 里的文件重启即可，`rev` 由内容哈希自动变。
-
-挂载方式与上游登记 `ui-open-in-app` 完全一致：
-
-1. `scripts/link-plugin.mjs` 把包链进 profile 的 `node_modules`（幂等、离线，只建符号链接，
-   不碰 1.2 GB 依赖树）；`start.sh` 每次启动前会跑一次。
-2. `runtime/home/profiles/biyou/cordis.patch.yml` 里插一行
-   `- insert: [{id: ui-biyou, name: '@biyou/dsh-plugin'}]`。
-
-```bash
-npm run plugin:link      # 手动链接（start.sh 已自动做）
-npm run plugin:check     # 只校验链接是否指向正确
-```
-
-验收口径：`npm run smoke` 的 `report.json` 里 `dshView.biyouOk` 应为 `true`，且
-`dshView.biyou` 至少包含 `{ inBoot: true, pill: true, state: "connected",
-brandMarkCount: 0, brandName: null, brandOfficialInBoot: true,
-officialMark: true, officialWordmark: true, localBuildFallback: false }`。
-`inBoot` 证明进了 `window.__DSH_BOOT__`（browser roster），`pill` 证明状态 occupant
-真的渲染上屏；`brandMarkCount: 0` 与 `brandName: null` 证明碧游宫没有占用品牌位，
-后四项共同守住 deepseek 官方品牌真的上屏、没有落回「DSH 本地构建」fallback。
-`dshView.localModelsOk=true` 证明本地模型插件的 browser half 也进了 roster。
-
-**设置页渲染由 `dshView.localModelsSettings.ok` 断言**（2026-11-25 起自动化，不再靠人工看）：
-冒烟会真的在 dsh 页面里走一遍
-「预览版说明（新 DSH_HOME 才弹）→ 账号菜单 → 设置 → 内置插件 → 本地模型」，
-然后校验页面节点 `[data-biyou="local-models"]` 的 `data-state="ready"`、`data-models > 0`、
-三张卡片（`运行时 / 模型 / 服务状态`）都在，且可见文本里同时出现标题、`模型（N/M 可服务）`
-与两个分区名——防「节点在 DOM 里但内容为空」的假通过。
-
-截图与 `dsh.png` 同样可能因无合成表面失败（沙箱 / CI）：失败时改用 `printToPDF` 落
-`smoke/settings-local-models.pdf`，再用离屏窗口渲染 `smoke/settings-local-models.png` 作为人眼证据。
+- 只做办事，不做定夺：验收、危险授权、护道复核不在工具面；
+- 数据经 `<DSH_HOME>/../lan-bridge.json` 的 loopback 桥读取，令牌不进页面；
+- web profile 按包名挂；acp 会话引擎用绝对入口路径的 patch 挂（见 `docs/session-layer.md`）。
 
 ### 本地模型插件（`packages/biyou-local-models`）
 
@@ -405,15 +362,14 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
   一次授权只管一条命令；决定通过 SSE 推给仙徒（断线时 3 秒兜底），超时、取消、查询失败一律按拒绝关闭。
 - **宿主入口**：`FormationHost.snapshot().board` 给状态栏摘要（`seq`/`counts`/`needs_action`）；
   渲染层用 `biyou.lan.board()/createTask()/cancelTask()/verifyTask()/taskReports()` 走 IPC。
-- **观星台在 dsh 插件里**（侧栏「观星台」）：三个标签「任务 / 功德 / 历史」。任务页是表单 + 列表 +
+- **观星台在壳里**（导航「观星台」）：三个标签「任务 / 功德 / 历史」。任务页是表单 + 列表 +
   通过/驳回/取消/授权/允许一次；功德页是累计功德、仙徒功德榜与最近入账记录；
   历史页是终态任务快照，展开可见每次尝试的完整回禀。
   任务行点「详情」可看目标、工作区/隔离模式、依赖、截止、token 用量与预算、提问与审批、
   任务时间线与全部回禀。列表支持「全部 / 待处理 / 进行中」筛选与标题/仙徒/ID 搜索。
   壳的联阵页只管开阵、入阵与成员，不再承载业务面板（D5 归属标准）。
-- **数据通道**：Electron 主进程起一个只绑回环的桥（`electron/lan-bridge.js`），
-  把地址与一次性令牌写进 `<userData>/lan-bridge.json`（0600）；dsh 插件的 Host half 读它，
-  用两个同源路由 `/api/biyou-lan/{state,action}` 代理给浏览器侧。令牌不下发到页面。
+- **数据通道**：壳内直接走 `lan:action` IPC（复用桥接动作白名单）；
+  阵灵工具读 `<userData>/lan-bridge.json`（0600）走 loopback 桥。令牌不下发到页面。
 - **护道复核**：洪/荒阶（`tier≥7`）或破阵、传道的任务，第一次「初验通过」只到 `verifying`。
   可指定（或自动挑选）一名「非受派人、道行 ≥ 品阶」的仙徒复核，受派人不能自审；
   挑不到合格复核人时由阵主以长老身份复核。历史记录里带 `reviewer.kind`（`member`/`host`）。

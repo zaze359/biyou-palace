@@ -32,8 +32,6 @@ extraResources:
   # ../../../../../../packages/* 的相对 symlink，解析到 Resources/packages/*；
   # dsh 是独立 Node 进程、不走 asar，放 files 里（进 app.asar）会断链，
   # 启动时报 ERR_MODULE_NOT_FOUND（S8 打包后验收发现的缺口）。
-  - from: packages/biyou-plugin
-    to: packages/biyou-plugin
   - from: packages/biyou-warden
     to: packages/biyou-warden
   - from: packages/biyou-local-models

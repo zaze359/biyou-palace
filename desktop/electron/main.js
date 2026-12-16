@@ -797,7 +797,6 @@ async function probeBiyouPlugin() {
     const brandNameSvg = brandIdentity?.querySelector('[class*="brandName"] svg') ?? null
     const brandNameViewBox = brandNameSvg?.getAttribute('viewBox') ?? null
     return {
-      inBoot: boot.includes('@biyou/dsh-plugin'),
       localModelsInBoot: boot.includes('@biyou/dsh-local-models'),
       brandOfficialInBoot: boot.includes('dsh-client-ui-brand-official'),
       text: pill ? pill.textContent : null,
@@ -896,7 +895,6 @@ async function probeShellUi(window, initialView = null) {
   let taskFilter = false
   let tasksVisible = false
   let taskRowsShell = 0
-  let panelState = null
   let taskError = null
   let memberJoined = false
   let memberLeft = false
@@ -980,90 +978,57 @@ async function probeShellUi(window, initialView = null) {
       }
     }
 
-    // 观星台：壳内已无任务面板，改到 dsh 插件面板验证。
-    // 链路：dsh 页面 → 插件 Host 同源路由 → Electron loopback 桥 → FormationHost。
+    // 观星台（壳内）：派一条任务、展开详情、再取消。
     try {
-      const panelOpened = await dshView.webContents.executeJavaScript(`(() => {
-        const button = Array.from(document.querySelectorAll('button'))
-          .find((node) => (node.getAttribute('aria-label') || '') === '观星台'
-            || (node.textContent || '').trim() === '观星台')
-        if (!button) return { opened: false, reason: 'no-entry' }
-        button.click()
-        return { opened: true }
-      })()`)
-      info.panelEntry = panelOpened
-      await sleep(800)
-
-      panelState = await dshView.webContents.executeJavaScript(`(() => {
-        const panel = document.querySelector('[data-biyou="observe"]')
-        return panel
-          ? {
-              present: true,
-              state: panel.getAttribute('data-state'),
-              tabs: panel.querySelectorAll('.bo-tab').length,
-            }
-          : { present: false }
-      })()`)
-
-      const created = await dshView.webContents.executeJavaScript(`(async () => {
-        const response = await fetch('/api/biyou-lan/action', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'createTask', args: { input: { title: '壳冒烟任务', kind: 'inference' } } }),
-        })
-        return await response.json()
-      })()`)
-      taskCreated = created?.ok === true && created?.value?.ok === true
-      const ticketId = created?.value?.ticket?.ticket_id ?? null
-
-      await sleep(2_600)
-      taskRows = await dshView.webContents.executeJavaScript(
-        `document.querySelectorAll('[data-biyou="observe"] .bo-item').length`,
-      )
-      const detail = await dshView.webContents.executeJavaScript(`(async () => {
-        const panel = document.querySelector('[data-biyou="observe"]')
-        const button = Array.from(panel?.querySelectorAll('.bo-entry button') ?? [])
-          .find((node) => (node.textContent || '').trim() === '详情')
-        if (!button) return { opened: false }
-        button.click()
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        return { opened: document.querySelectorAll('[data-biyou="observe"] .bo-detail').length > 0 }
-      })()`)
-      taskDetail = detail?.opened === true
-      const filters = await dshView.webContents.executeJavaScript(
-        `document.querySelectorAll('[data-biyou="observe"] .bo-chip').length`,
-      )
-      taskFilter = filters === 3
-
-      // 壳内观星台：切过去应能看到刚才通过插件派的任务
       await window.webContents.executeJavaScript(
         `document.querySelector('.nav-item[data-entry="tasks"]')?.click()`,
       )
-      await sleep(800)
+      await sleep(600)
       tasksVisible = await window.webContents.executeJavaScript(
         `!document.getElementById('state-tasks')?.classList.contains('is-hidden')`,
       )
+      await window.webContents.executeJavaScript(`(() => {
+        const input = document.getElementById('task-title')
+        if (!input) return false
+        input.value = '壳冒烟任务'
+        document.getElementById('task-form')?.requestSubmit()
+        return true
+      })()`)
+      await sleep(900)
       taskRowsShell = await window.webContents.executeJavaScript(
         `document.querySelectorAll('#task-list .bo-entry').length`,
       )
+      taskRows = taskRowsShell
+      taskCreated = taskRowsShell >= 1
+      taskFilter =
+        (await window.webContents.executeJavaScript(
+          `document.querySelectorAll('#tasks-tasks .bo-chip').length`,
+        )) === 3
+
+      const detail = await window.webContents.executeJavaScript(`(async () => {
+        const button = document.querySelector('#task-list button[data-task-action="detail"]')
+        if (!button) return { opened: false }
+        button.click()
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        return { opened: document.querySelectorAll('#task-list .bo-detail').length > 0 }
+      })()`)
+      taskDetail = detail?.opened === true
+
+      const canceled = await window.webContents.executeJavaScript(`(async () => {
+        const button = document.querySelector('#task-list button[data-task-action="cancel"]')
+        if (!button) return { ok: false }
+        button.click()
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        return { ok: document.querySelector('#task-list .bo-dot')?.dataset?.status === 'canceled' }
+      })()`)
+      taskCanceled = canceled?.ok === true
+
       try {
-        const shot = await dshView.webContents.capturePage()
+        const shot = await window.webContents.capturePage()
         const { writeFile } = await import('node:fs/promises')
-        await writeFile(join(paths.smokeDir, 'observe.png'), shot.toPNG())
+        await writeFile(join(paths.smokeDir, 'tasks.png'), shot.toPNG())
       } catch (error) {
         info.captureError = error.message
-      }
-
-      if (ticketId) {
-        const canceled = await dshView.webContents.executeJavaScript(`(async () => {
-          const response = await fetch('/api/biyou-lan/action', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'cancelTask', args: { ticketId: ${JSON.stringify(ticketId)} } }),
-          })
-          return await response.json()
-        })()`)
-        taskCanceled = canceled?.ok === true && canceled?.value?.ok === true
       }
     } catch (error) {
       taskError = error.message
@@ -1119,7 +1084,6 @@ async function probeShellUi(window, initialView = null) {
     chatDshHidden,
     sessionCreated,
     sessionError: createdSession?.error ?? null,
-    panelState,
     taskError,
     memberJoined,
     memberLeft,
@@ -1150,9 +1114,6 @@ async function probeShellUi(window, initialView = null) {
         sessionCreated &&
         taskCreated &&
         taskCanceled &&
-        panelState?.present === true &&
-        panelState?.state === 'hosting' &&
-        panelState?.tabs === 3 &&
         taskRows >= 1 &&
         taskDetail &&
         taskFilter &&
@@ -1339,10 +1300,7 @@ async function runSmoke(window, status) {
       report.dshView.biyou = await probeBiyouPlugin()
       const biyou = report.dshView.biyou
       report.dshView.biyouOk = Boolean(
-        biyou?.inBoot &&
-          biyou.pill &&
-          biyou.state === 'connected' &&
-          // 碧游宫不占用侧栏品牌位；dsh-web-app 的官方品牌 occupant 必须真的上屏。
+        // 碧游宫不占用侧栏品牌位；dsh-web-app 的官方品牌 occupant 必须真的上屏。
           biyou.brandMarkCount === 0 &&
           biyou.brandName === null &&
           biyou.brandOfficialInBoot &&

@@ -33,7 +33,7 @@
     "test": "npm run test:lan && npm run test:member && npm run test:plugin && npm run test:session && npm run test:drill",
     "test:lan": "node --test electron/lan-host/test/*.test.mjs",
     "test:member": "node --test electron/lan-member/test/*.test.mjs",
-    "test:plugin": "node --test packages/biyou-plugin/test/*.test.mjs packages/biyou-warden/test/*.test.mjs",
+    "test:plugin": "node --test packages/biyou-warden/test/*.test.mjs",
     "test:session": "node --test electron/sessions/test/*.test.mjs",
     "session:poc": "node scripts/session-poc.mjs",
     "test:drill": "node scripts/lan-drill.mjs",

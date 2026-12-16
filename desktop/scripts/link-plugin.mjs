@@ -20,7 +20,6 @@ const SCOPE_DIR = join(PROFILE_DIR, 'node_modules', '@biyou')
 
 /** 碧游宫的本地 dsh 插件；新增包只改这一张表。 */
 const PACKAGES = [
-  { dir: 'biyou-plugin', name: '@biyou/dsh-plugin' },
   { dir: 'biyou-local-models', name: '@biyou/dsh-local-models' },
   { dir: 'biyou-warden', name: '@biyou/dsh-warden' },
 ]
