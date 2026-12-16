@@ -86,7 +86,7 @@ service.list() / service.get(session_id) / service.restore()
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | S1 | SessionService + ACP 适配 + 本地 dsh PoC | ✅ |
-| S2 | 壳内会话页（流式、工具卡片、审批条），dsh Web 暂留 | 待做 |
+| S2 | 壳内会话页（流式、审批条），dsh Web 暂留 | ✅ |
 | S3 | 阵灵 preset（系统提示 + formation_* 工具）用同一服务 | 待做 |
 | S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | 待做 |
 | S5 | dsh Web 降为调试视图或移除 | 后面再说 |
@@ -100,7 +100,7 @@ service.list() / service.get(session_id) / service.restore()
 
 ## 7. 开放问题
 
-1. 会话与「阵」的关系：一个阵一个默认会话，还是任意会话都能挂 formation 工具？
+1. 会话与「阵」的关系：一个阵一个默认会话，还是任意会话都能挂 formation 工具？（当前：壳内会话独立于阵）
 2. 多引擎会话：同一会话中途换引擎（本地 ↔ 远端）是否允许？初版禁止。
 3. 引擎进程生命周期：按会话常驻，还是空闲回收？
 4. 审批超时：目前不自动放行，等 S2 UI 定策略。

@@ -24,6 +24,7 @@ import { MemberHost } from './lan-member/index.js'
 import { DshHeadlessRunner } from './lan-member/runner.js'
 import { AcpRunner } from './lan-member/acp-runner.js'
 import { ensureHeadlessCredentialsPatch } from './lan-member/credentials.js'
+import { SessionService } from './sessions/session-service.js'
 import { probeLocalModelsSettings } from '../scripts/settings-probe.mjs'
 
 const IS_DEV = !app.isPackaged
@@ -47,6 +48,7 @@ let dshView = null
 let dshServer = null
 let lanHost = null
 let memberHost = null
+let sessionService = null
 let lanBridge = null
 // 与 dsh 的工具栏节奏对齐（14px 字号、28/32px 控件、12px 圆角），壳顶栏取 52px
 let chromeHeight = 52
@@ -255,6 +257,39 @@ function ensureMemberHost() {
 }
 
 
+/** 自己的会话层：dsh 只当 ACP 引擎；本地独立 agent 与外部成员共用同一套。 */
+function ensureSessionService() {
+  if (sessionService) return sessionService
+  const nodeRoot = app.isPackaged ? join(process.resourcesPath, 'node-runtime') : defaultPinnedNodeRoot()
+  const node = resolveNode({ desktopRoot: DESKTOP_ROOT, pinnedNodeRoot: nodeRoot })
+  const dshBin = join(
+    paths.profilesRoot,
+    PINNED.profile,
+    'node_modules',
+    '@deepseek-ai',
+    'dsh',
+    'lib',
+    'bin.js',
+  )
+  sessionService = new SessionService({
+    dataDir: USER_DATA,
+    logger: log,
+    engine: {
+      command: node.execPath,
+      args: [dshBin, '--profile', 'acp', '--patch', ensureHeadlessCredentialsPatch(USER_DATA)],
+      env: { ...process.env, DSH_HOME: paths.dshHome },
+    },
+  })
+  const restored = sessionService.restore()
+  if (restored > 0) log(`[session] 已恢复 ${restored} 个历史会话`)
+  for (const type of ['session.created', 'session.update', 'session.approval', 'session.approval_decided', 'session.closed']) {
+    sessionService.on(type, (payload) => {
+      if (windowIsAlive()) mainWindow.webContents.send('session:event', { type, payload })
+    })
+  }
+  return sessionService
+}
+
 function attachServer(server) {
   server.on('status', (status) => {
     broadcastStatus(status)
@@ -413,6 +448,54 @@ function registerIpc() {
     if (!senderIsShell(event)) return null
     await ensureMemberHost().leave()
     return { ok: true, ...ensureMemberHost().status() }
+  })
+
+  ipcMain.handle('session:list', (event) => (senderIsShell(event) ? ensureSessionService().list() : []))
+  ipcMain.handle('session:create', async (event, options = {}) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return await ensureSessionService().createSession({
+        cwd: typeof options.cwd === 'string' && options.cwd ? options.cwd : USER_DATA,
+        title: typeof options.title === 'string' && options.title ? options.title : '新会话',
+      })
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('session:history', (event, sessionId) =>
+    senderIsShell(event) ? ensureSessionService().get(String(sessionId ?? '')) : null,
+  )
+  ipcMain.handle('session:send', async (event, { sessionId, text } = {}) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return { ok: true, ...(await ensureSessionService().send(String(sessionId ?? ''), String(text ?? ''))) }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('session:decide', (event, { sessionId, approvalId, allow } = {}) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return ensureSessionService().decide(String(sessionId ?? ''), String(approvalId ?? ''), allow === true)
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('session:cancel', (event, sessionId) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return ensureSessionService().cancel(String(sessionId ?? ''))
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('session:close', async (event, sessionId) => {
+    if (!senderIsShell(event)) return null
+    try {
+      return await ensureSessionService().close(String(sessionId ?? ''))
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
   })
 
   ipcMain.handle('board:export', async (event) => {
@@ -717,13 +800,33 @@ async function probeShellUi(window) {
       chipText: chip ? chip.textContent.trim() : null,
       navEntries: entries,
       navCount: entries.length,
-      deferredNav: entries.filter((entry) => entry !== 'dialog' && entry !== 'lan'),
+      deferredNav: entries.filter((entry) => entry !== 'dialog' && entry !== 'lan' && entry !== 'chat'),
     }
   })()`)
 
   const ipcState = await window.webContents
     .executeJavaScript('window.biyou.lan.status().then((snapshot) => snapshot?.state ?? null)')
     .catch(() => null)
+
+  await window.webContents.executeJavaScript(`document.querySelector('.nav-item[data-entry="chat"]')?.click()`)
+  await sleep(300)
+  const chatVisible = await window.webContents.executeJavaScript(
+    `!document.getElementById('state-chat')?.classList.contains('is-hidden')`,
+  )
+  const chatDshHidden = dshView ? !dshView.getVisible() : false
+  const createdSession = await window.webContents
+    .executeJavaScript(`window.biyou.session.create({ title: '冒烟会话' })`)
+    .catch((error) => ({ error: error.message }))
+  let sessionCreated = false
+  if (createdSession?.session_id) {
+    const list = await window.webContents
+      .executeJavaScript(`window.biyou.session.list()`)
+      .catch(() => [])
+    sessionCreated = list.some((item) => item.session_id === createdSession.session_id)
+    await window.webContents
+      .executeJavaScript(`window.biyou.session.close('${createdSession.session_id}')`)
+      .catch(() => {})
+  }
 
   await window.webContents.executeJavaScript(`document.querySelector('.nav-item[data-entry="lan"]')?.click()`)
   await sleep(200)
@@ -954,6 +1057,10 @@ async function probeShellUi(window) {
     taskRows,
     taskDetail,
     taskFilter,
+    chatVisible,
+    chatDshHidden,
+    sessionCreated,
+    sessionError: createdSession?.error ?? null,
     panelState,
     taskError,
     memberJoined,
@@ -967,7 +1074,8 @@ async function probeShellUi(window) {
         info.form &&
         info.chip &&
         info.chipText === '单机' &&
-        info.navCount === 2 &&
+        info.navCount === 3 &&
+        info.navEntries.includes('chat') &&
         info.deferredNav.length === 0 &&
         ipcState === 'standalone' &&
         dshHidden &&
@@ -978,6 +1086,9 @@ async function probeShellUi(window) {
         memberRows === 1 &&
         kickButtons === 1 &&
         kicked &&
+        chatVisible &&
+        chatDshHidden &&
+        sessionCreated &&
         taskCreated &&
         taskCanceled &&
         panelState?.present === true &&

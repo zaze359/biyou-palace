@@ -16,7 +16,8 @@
 
       <!-- D5：壳只保留客户端本体入口。观星台/功德殿/藏经阁属 dsh 插件 slot 的业务，
            单机首版不进壳；要恢复须先换成插件 slot 承载，不再以壳导航名义存在。 -->
-      <nav class="nav" aria-label="主导航" data-client-owned="2">
+      <nav class="nav" aria-label="主导航" data-client-owned="3">
+        <button class="nav-item" data-entry="chat">会话</button>
         <button class="nav-item is-active" data-entry="dialog">对话</button>
         <button class="nav-item" data-entry="lan">联阵</button>
       </nav>
@@ -63,6 +64,46 @@
         <div class="badge is-ok">运行时就绪</div>
         <h1>碧游宫已就位</h1>
         <p class="hint">对话界面由 dsh 提供；若此处仍为空白，说明视图尚未挂载完成。</p>
+      </section>
+
+      <section class="panel chat-panel is-hidden" id="state-chat">
+        <div class="chat-head">
+          <div>
+            <h1>会话</h1>
+            <p class="hint">碧游宫自己的会话层；本地 dsh 只作为 ACP 引擎。</p>
+          </div>
+          <button class="primary" id="chat-new" type="button">新会话</button>
+        </div>
+
+        <div class="chat-layout">
+          <aside class="chat-side">
+            <div class="lan-members-head">
+              <strong>会话</strong>
+              <span class="muted" id="chat-count"></span>
+            </div>
+            <ul class="chat-list" id="chat-list"></ul>
+            <p class="hint lan-empty" id="chat-empty">还没有会话。</p>
+          </aside>
+
+          <div class="chat-main">
+            <div class="chat-title" id="chat-title">未选择会话</div>
+            <div class="chat-log" id="chat-log"></div>
+
+            <div class="chat-approval is-hidden" id="chat-approval">
+              <span id="chat-approval-text"></span>
+              <button class="primary" id="chat-allow" type="button">允许一次</button>
+              <button class="ghost" id="chat-deny" type="button">拒绝</button>
+            </div>
+
+            <form class="chat-composer" id="chat-form">
+              <textarea id="chat-input" rows="2" placeholder="对 agent 说点什么…"></textarea>
+              <div class="chat-send-row">
+                <button class="primary" id="chat-send" type="submit">发送</button>
+                <button class="ghost" id="chat-cancel" type="button">停止</button>
+              </div>
+            </form>
+          </div>
+        </div>
       </section>
 
       <section class="panel lan-panel is-hidden" id="state-lan">

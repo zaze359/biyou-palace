@@ -815,3 +815,153 @@ body.platform-darwin .chrome {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+
+/* ---- 会话页（自研会话层） ---- */
+.chat-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.chat-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.chat-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+
+.chat-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+  min-height: 0;
+}
+
+.chat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  overflow: auto;
+  max-height: 52vh;
+}
+
+.chat-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+  border: 1px solid transparent;
+}
+
+.chat-item:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.chat-item[data-active="true"] {
+  border-color: rgba(57, 100, 254, 0.4);
+  background: rgba(57, 100, 254, 0.06);
+}
+
+.chat-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 320px;
+}
+
+.chat-title {
+  font-weight: 600;
+}
+
+.chat-log {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  padding: 8px 4px;
+  min-height: 200px;
+  max-height: 52vh;
+}
+
+.chat-msg {
+  display: grid;
+  gap: 2px;
+}
+
+.chat-msg[data-role="user"] {
+  justify-items: end;
+}
+
+.chat-who {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.chat-text {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.04);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 92%;
+}
+
+.chat-msg[data-role="user"] .chat-text {
+  background: rgba(57, 100, 254, 0.1);
+}
+
+.chat-msg[data-role="tool"] .chat-text {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.chat-msg[data-role="approval"] .chat-text {
+  background: rgba(255, 180, 0, 0.12);
+  font-size: 12px;
+}
+
+.chat-approval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 180, 0, 0.5);
+  border-radius: 10px;
+  background: rgba(255, 180, 0, 0.08);
+}
+
+.chat-composer {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.chat-composer textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+}
+
+.chat-send-row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

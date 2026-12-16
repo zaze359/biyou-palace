@@ -339,7 +339,7 @@ FormationHost
 - 刷新与散阵（散阵前二次确认）。
 
 ```bash
-npm run test:lan     # 51 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
+npm run test:lan     # 52 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
 python3 scripts/lan_formation_acceptance.py   # 协议回归（Python 参考实现）
 npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵；含 UI 切换与截图
 ```
@@ -368,7 +368,8 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **熔断**：同一任务连续 3 次派差失败 → `failed` + `circuit_broken`，不再自动重试。
 - **会话层（方案 B）**：dsh 降为引擎，会话归碧游宫（`electron/sessions/`），
   统一走 ACP；本地 dsh、远端仙徒、阵灵与外部 agent 共用同一套会话/审批逻辑。
-  PoC：`npm run session:poc`（见 [设计](docs/session-layer.md)）。
+  壳内已有「会话」页（新建/发送/流式/审批/停止），dsh 的「对话」暂留为高级视图。
+  验证：`npm run session:poc`（见 [设计](docs/session-layer.md)）。
 - **阵灵工具**：插件 Host 侧注册 `formation_status` / `formation_ticket` /
   `formation_dispatch` / `formation_cancel`，agent 可在会话里查看阵况与派差；
   验收、危险授权、护道复核**不在工具面**，仍由人到观星台处理（[设计](docs/lan-warden.md)）。

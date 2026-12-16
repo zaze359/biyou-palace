@@ -36,6 +36,22 @@ contextBridge.exposeInMainWorld('biyou', {
     setDshVisible: (visible) => ipcRenderer.send('shell:dsh-visible', visible),
   },
 
+  session: {
+    /** 会话列表（含历史） */
+    list: () => ipcRenderer.invoke('session:list'),
+    /** 新建会话：{ cwd?, title? } */
+    create: (options = {}) => ipcRenderer.invoke('session:create', options),
+    /** 读取单个会话（消息 + 用量） */
+    history: (sessionId) => ipcRenderer.invoke('session:history', sessionId),
+    /** 发送一条消息 */
+    send: (sessionId, text) => ipcRenderer.invoke('session:send', { sessionId, text }),
+    /** 审批：allow=true 允许一次 */
+    decide: (sessionId, approvalId, allow) =>
+      ipcRenderer.invoke('session:decide', { sessionId, approvalId, allow }),
+    cancel: (sessionId) => ipcRenderer.invoke('session:cancel', sessionId),
+    close: (sessionId) => ipcRenderer.invoke('session:close', sessionId),
+    onEvent: (callback) => subscribe('session:event', callback),
+  },
   board: {
     /** 导出当前任务板到用户选择的文件 */
     exportFile: () => ipcRenderer.invoke('board:export'),

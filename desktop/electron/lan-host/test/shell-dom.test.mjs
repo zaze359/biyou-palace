@@ -59,6 +59,18 @@ test('观星台在 dsh 插件里注册：sidebar.panellist + main keyed', () => 
   assert.match(client, /\/api\/biyou-lan\/action/)
 })
 
+test('壳内有自研会话页（SessionService 前端）', () => {
+  const html = read('index.html')
+  for (const id of ['state-chat', 'chat-list', 'chat-log', 'chat-form', 'chat-approval', 'chat-new']) {
+    assert.ok(html.includes(`id="${id}"`), `缺少节点 #${id}`)
+  }
+  assert.ok(html.includes('data-entry="chat"'), '导航缺少会话入口')
+  const script = read('shell.js')
+  assert.match(script, /api\.session\.create\(/)
+  assert.match(script, /api\.session\.send\(/)
+  assert.match(script, /api\.session\.decide\(/)
+})
+
 test('联阵页有任务板导出/导入入口', () => {
   const html = read('index.html')
   assert.ok(html.includes('id="lan-export"'), '缺少导出按钮')

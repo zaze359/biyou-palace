@@ -29,6 +29,7 @@ const els = {
     failed: document.getElementById('state-failed'),
     ready: document.getElementById('state-ready'),
     lan: document.getElementById('state-lan'),
+    chat: document.getElementById('state-chat'),
   },
   failedMessage: document.getElementById('failed-message'),
   failedTail: document.getElementById('failed-tail'),
@@ -68,6 +69,20 @@ const els = {
   memberRole: document.getElementById('member-role'),
   memberRunning: document.getElementById('member-running'),
   memberError: document.getElementById('member-error'),
+  chatNew: document.getElementById('chat-new'),
+  chatList: document.getElementById('chat-list'),
+  chatCount: document.getElementById('chat-count'),
+  chatEmpty: document.getElementById('chat-empty'),
+  chatTitle: document.getElementById('chat-title'),
+  chatLog: document.getElementById('chat-log'),
+  chatApproval: document.getElementById('chat-approval'),
+  chatApprovalText: document.getElementById('chat-approval-text'),
+  chatAllow: document.getElementById('chat-allow'),
+  chatDeny: document.getElementById('chat-deny'),
+  chatForm: document.getElementById('chat-form'),
+  chatInput: document.getElementById('chat-input'),
+  chatSend: document.getElementById('chat-send'),
+  chatCancel: document.getElementById('chat-cancel'),
   memberLeave: document.getElementById('member-leave'),
   memberReviews: document.getElementById('member-reviews'),
   memberReviewsCount: document.getElementById('member-reviews-count'),
@@ -369,10 +384,176 @@ async function refreshLan() {
   }
 }
 
+// ---------------------------------------------------------------- 会话
+
+let chatSessions = []
+let chatId = null
+let chatApproval = null
+let chatRefreshTimer = null
+
+async function loadChat() {
+  if (!api?.session) return
+  try {
+    chatSessions = (await api.session.list()) ?? []
+  } catch (error) {
+    toast(`读取会话失败：${error.message}`)
+    return
+  }
+  els.chatCount.textContent = `${chatSessions.length} 个`
+  els.chatEmpty.classList.toggle('is-hidden', chatSessions.length > 0)
+  renderChatList()
+  if (chatSessions.length === 0) {
+    chatId = null
+    els.chatTitle.textContent = '未选择会话'
+    els.chatLog.replaceChildren()
+    return
+  }
+  if (!chatId) await selectChat(chatSessions[0].session_id)
+}
+
+function renderChatList() {
+  els.chatList.replaceChildren()
+  for (const session of chatSessions) {
+    const item = document.createElement('li')
+    item.className = 'chat-item'
+    item.dataset.active = session.session_id === chatId ? 'true' : 'false'
+    const name = document.createElement('strong')
+    name.textContent = session.title || '未命名'
+    const meta = document.createElement('span')
+    meta.className = 'lan-member-meta'
+    meta.textContent = `${session.messages} 条 · ${session.closed ? '历史' : '可继续'}`
+    item.append(name, meta)
+    item.addEventListener('click', () => void selectChat(session.session_id))
+    els.chatList.append(item)
+  }
+}
+
+async function selectChat(sessionId) {
+  if (!api?.session) return
+  const session = await api.session.history(sessionId)
+  if (!session) return
+  chatId = sessionId
+  chatApproval = null
+  els.chatApproval.classList.add('is-hidden')
+  els.chatTitle.textContent = `${session.title || '会话'}${session.closed ? '（历史，只读）' : ''}`
+  renderChatLog(session.messages ?? [])
+  renderChatList()
+}
+
+function renderChatLog(messages) {
+  els.chatLog.replaceChildren()
+  for (const message of messages) {
+    const row = document.createElement('div')
+    row.className = 'chat-msg'
+    row.dataset.role = message.role
+    const who = document.createElement('span')
+    who.className = 'chat-who'
+    who.textContent =
+      message.role === 'user' ? '我' : message.role === 'assistant' ? 'agent' : message.role === 'tool' ? '工具' : '审批'
+    const text = document.createElement('div')
+    text.className = 'chat-text'
+    text.textContent = message.text || '…'
+    row.append(who, text)
+    els.chatLog.append(row)
+  }
+  els.chatLog.scrollTop = els.chatLog.scrollHeight
+}
+
+async function refreshChatNow() {
+  if (!chatId || !api?.session) return
+  const session = await api.session.history(chatId)
+  if (session) renderChatLog(session.messages ?? [])
+}
+
+function scheduleChatRefresh() {
+  if (chatRefreshTimer) return
+  chatRefreshTimer = setTimeout(() => {
+    chatRefreshTimer = null
+    void refreshChatNow()
+  }, 120)
+}
+
+async function decideChat(allow) {
+  if (!chatId || !chatApproval || !api?.session) return
+  const approvalId = chatApproval.approval_id
+  chatApproval = null
+  els.chatApproval.classList.add('is-hidden')
+  await api.session.decide(chatId, approvalId, allow)
+  scheduleChatRefresh()
+}
+
+if (api?.session) {
+  api.session.onEvent(({ type, payload }) => {
+    if (type === 'session.created') {
+      void loadChat()
+      return
+    }
+    if (payload?.session_id !== chatId) return
+    if (type === 'session.update') scheduleChatRefresh()
+    else if (type === 'session.approval') {
+      chatApproval = payload.approval
+      els.chatApprovalText.textContent = `${payload.approval.tool || '工具'}：${payload.approval.reason || ''}`
+      els.chatApproval.classList.remove('is-hidden')
+    } else if (type === 'session.approval_decided') {
+      chatApproval = null
+      els.chatApproval.classList.add('is-hidden')
+      scheduleChatRefresh()
+    }
+  })
+}
+
+els.chatNew.addEventListener('click', async () => {
+  if (!api?.session) return
+  const created = await api.session.create({ title: `会话 ${chatSessions.length + 1}` })
+  if (!created?.session_id) {
+    toast(created?.error ?? '创建会话失败')
+    return
+  }
+  await loadChat()
+  await selectChat(created.session_id)
+})
+
+els.chatForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const text = els.chatInput.value.trim()
+  if (!text || !api?.session) return
+  if (!chatId) {
+    const created = await api.session.create({ title: text.slice(0, 20) })
+    if (!created?.session_id) {
+      toast(created?.error ?? '创建会话失败')
+      return
+    }
+    await loadChat()
+    await selectChat(created.session_id)
+  }
+  els.chatInput.value = ''
+  els.chatSend.disabled = true
+  try {
+    const result = await api.session.send(chatId, text)
+    if (result?.ok === false) toast(result.error ?? '发送失败')
+    await refreshChatNow()
+  } finally {
+    els.chatSend.disabled = false
+    void loadChat()
+  }
+})
+
+els.chatAllow.addEventListener('click', () => void decideChat(true))
+els.chatDeny.addEventListener('click', () => void decideChat(false))
+els.chatCancel.addEventListener('click', async () => {
+  if (chatId && api?.session) await api.session.cancel(chatId)
+})
+
 function activateView(view) {
   currentView = view
   for (const item of document.querySelectorAll('.nav-item')) {
     item.classList.toggle('is-active', item.dataset.entry === view)
+  }
+  if (view === 'chat') {
+    api?.shell.setDshVisible(false)
+    showPanel('chat')
+    void loadChat()
+    return
   }
   if (view === 'lan') {
     api?.shell.setDshVisible(false)
@@ -459,7 +640,7 @@ els.retry.addEventListener('click', async () => {
 for (const item of document.querySelectorAll('.nav-item')) {
   item.addEventListener('click', () => {
     const entry = item.dataset.entry
-    if (entry === 'dialog' || entry === 'lan') activateView(entry)
+    if (entry === 'dialog' || entry === 'lan' || entry === 'chat') activateView(entry)
   })
 }
 
