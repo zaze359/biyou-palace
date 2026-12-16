@@ -366,6 +366,9 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **租约不等于进程已停**：成员 `offline` 只把在途派差的 `liveness` 降为 `unverifiable`，
   **不重派**；只有主动离阵/被踢/自己放弃才回收。
 - **熔断**：同一任务连续 3 次派差失败 → `failed` + `circuit_broken`，不再自动重试。
+- **会话层（方案 B）**：dsh 降为引擎，会话归碧游宫（`electron/sessions/`），
+  统一走 ACP；本地 dsh、远端仙徒、阵灵与外部 agent 共用同一套会话/审批逻辑。
+  PoC：`npm run session:poc`（见 [设计](docs/session-layer.md)）。
 - **阵灵工具**：插件 Host 侧注册 `formation_status` / `formation_ticket` /
   `formation_dispatch` / `formation_cancel`，agent 可在会话里查看阵况与派差；
   验收、危险授权、护道复核**不在工具面**，仍由人到观星台处理（[设计](docs/lan-warden.md)）。
@@ -543,6 +546,8 @@ patch 里写状态——首次确认「预览版说明」会追加 `- id: ui-set
 | `npm run test:lan` | 联阵、任务派发、观星台桥接与壳/插件归属测试 |
 | `npm run test:member` | 仙徒侧集成测试（寻阵/入阵/执行/危险授权/逐次审批/取消/阵散 + ACP + 凭据 patch） |
 | `npm run test:plugin` | 阵灵工具的参数映射与错误透传 |
+| `npm run test:session` | 会话层：ACP 适配、流式、审批、取消、持久化 |
+| `npm run session:poc` | 用本地 dsh（ACP）跑一个会话，验证「自研会话层 + dsh 引擎」 |
 | `npm test` | 统一门禁：`test:lan` + `test:member` + `test:drill` |
 | `npm run test:drill` / `drill:lan` | 端到端演练：12 个场景跑通全链路并输出报告 |
 | `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建 / patch 三方合并） |
