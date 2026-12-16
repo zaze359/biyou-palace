@@ -201,9 +201,14 @@ export async function handleTaskRequest(req, res, { room, hostToken, maxBodyByte
       fail(res, 400, 'invalid_board', '任务板快照必须是 version=1 且带 tickets 数组')
       return true
     }
-    const restored = boardCall(res, () => room.tasks.importExternalState(state))
-    if (restored === undefined) return true
-    sendJson(res, 200, { ok: true, restored })
+    const strategy = body.strategy ?? 'skip'
+    if (strategy !== 'skip' && strategy !== 'overwrite') {
+      fail(res, 400, 'invalid_request', 'strategy 必须是 skip 或 overwrite')
+      return true
+    }
+    const result = boardCall(res, () => room.tasks.importExternalState(state, { strategy }))
+    if (result === undefined) return true
+    sendJson(res, 200, { ok: true, ...result })
     return true
   }
 

@@ -1312,14 +1312,39 @@ export class TaskBoard {
    * 成员 id 是阵内局部的，所以 workspace 任务按 device_id 重新绑定；
    * 目标设备不在本阵时先留空，等它入阵后再绑。
    */
-  importExternalState(state, { now = this.clock() } = {}) {
+  importExternalState(state, { now = this.clock(), strategy = 'skip' } = {}) {
+    const incoming = Array.isArray(state?.tickets) ? state.tickets : []
+    if (incoming.length === 0) return { restored: 0, skipped: [], conflicts: [] }
+
     const before = new Set(this.tickets.keys())
+    const overwritten = new Set()
+    const conflicts = []
+
+    // 覆盖只允许「还没有派差、且未进入执行」的任务；进行中的一律保留并记冲突。
+    if (strategy === 'overwrite') {
+      for (const raw of incoming) {
+        const ticketId = String(raw?.ticketId ?? '')
+        if (!ticketId || !this.tickets.has(ticketId)) continue
+        const existing = this.tickets.get(ticketId)
+        if (existing.currentAssignmentId || !['pending', 'blocked'].includes(existing.status)) {
+          conflicts.push({ ticket_id: ticketId, reason: 'ticket_active' })
+          continue
+        }
+        this.tickets.delete(ticketId)
+        overwritten.add(ticketId)
+      }
+    }
+
     const count = this.importState(state, { now })
-    if (count === 0) return 0
+
+    // 重绑：导入进来的 workspace 任务按设备找回成员
     let rebound = 0
-    for (const ticket of this.tickets.values()) {
-      if (before.has(ticket.ticketId)) continue
-      if (ticket.kind !== 'workspace') continue
+    for (const raw of incoming) {
+      const ticketId = String(raw?.ticketId ?? '')
+      const ticket = this.tickets.get(ticketId)
+      if (!ticket || ticket.kind !== 'workspace') continue
+      const isNew = !before.has(ticketId) || overwritten.has(ticketId)
+      if (!isNew) continue
       if (this.room.getMember(ticket.execution.hostMemberId)) continue
       const match = this.#memberByDevice(ticket.execution.hostDeviceId)
       if (!match) {
@@ -1330,8 +1355,25 @@ export class TaskBoard {
       this.#event(ticket, 'rebound', match.name ?? match.memberId)
       rebound += 1
     }
-    if (rebound > 0) this.touch(now)
-    return count
+
+    const restoredIds = new Set()
+    for (const raw of incoming) {
+      const ticketId = String(raw?.ticketId ?? '')
+      if (!ticketId) continue
+      if (this.tickets.has(ticketId) && (!before.has(ticketId) || overwritten.has(ticketId))) {
+        restoredIds.add(ticketId)
+      }
+    }
+    const conflictIds = new Set(conflicts.map((item) => item.ticket_id))
+    const skipped = []
+    for (const raw of incoming) {
+      const ticketId = String(raw?.ticketId ?? '')
+      if (!ticketId || conflictIds.has(ticketId) || restoredIds.has(ticketId)) continue
+      skipped.push(ticketId)
+    }
+
+    if (count > 0 || rebound > 0) this.touch(now)
+    return { restored: count, skipped, conflicts }
   }
 
   /** 设备入阵后，把等它的 workspace 任务绑回来。 */

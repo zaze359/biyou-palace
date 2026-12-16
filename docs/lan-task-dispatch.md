@@ -478,8 +478,17 @@ agent --tools/call--> ask_shifu {question}
 
 ```http
 GET  /lan/v1/board/export        # 阵主：导出当前任务板快照
-POST /lan/v1/board/import        # 阵主：导入另一阵的快照 { "board": <snapshot> }
+POST /lan/v1/board/import        # 阵主：导入另一阵的快照
+# body: { "board": <snapshot>, "strategy": "skip" | "overwrite" }
+# 返回: { "restored": n, "skipped": [ticket_id], "conflicts": [{ticket_id, reason}] }
 ```
+
+**冲突策略**：
+
+- `skip`（默认）：已有同 id 的任务保持不动，计进 `skipped`；
+- `overwrite`：只替换 `pending` / `blocked` 且没有在途派差的任务；
+  进行中的任务（`offered`/`accepted`/`running`/`reported`/`verifying`）**不会被覆盖**，
+  计进 `conflicts`，原因 `ticket_active`。
 
 - 成员 id 是阵内局部的，导入后 **workspace 任务按 `device_id` 重新绑定**；
 - 目标设备还没入阵时先留空（`host_member_id = null`），任务停在 `pending`，

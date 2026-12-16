@@ -380,11 +380,11 @@ export class FormationHost extends EventEmitter {
   }
 
   /** 导入另一阵的任务板快照；返回接回条数。 */
-  importBoard(state) {
+  importBoard(state, { strategy = 'skip' } = {}) {
     if (!this.room) throw new Error('阵不存在或已解散')
-    const count = this.room.tasks.importExternalState(state)
+    const result = this.room.tasks.importExternalState(state, { strategy })
     this.scheduleBoardSave()
-    return count
+    return result
   }
 
   scheduleBoardSave() {

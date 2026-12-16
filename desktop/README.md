@@ -339,7 +339,7 @@ FormationHost
 - 刷新与散阵（散阵前二次确认）。
 
 ```bash
-npm run test:lan     # 49 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
+npm run test:lan     # 51 个集成用例：联阵 9 + 任务派发 21 + 桥接 3 + 归属/壳 5
 python3 scripts/lan_formation_acceptance.py   # 协议回归（Python 参考实现）
 npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵；含 UI 切换与截图
 ```
@@ -373,7 +373,8 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **提问通道**：执行器给 dsh 挂一个本机 MCP 工具 `ask_shifu`；agent 需要澄清时调用它，
   任务进 `blocked`，观星台出现「回答」按钮，答案原路返回给 agent（凭据只走子进程环境变量）。
 - **跨阵接回**：联阵页可「导出任务板 / 导入任务板」（文件对话框），底层是
-  `/lan/v1/board/export` 与 `/board/import`；workspace 任务按 `device_id` 重绑，
+  `/lan/v1/board/export` 与 `/board/import`；默认跳过重复任务，`overwrite` 只替换
+  未派差的 pending 任务，运行中的任务不会被覆盖。workspace 任务按 `device_id` 重绑，
   设备未入阵时先等它。
 - **师门令**：创建任务时签发不可变授权（范围/法宝/数据边界/预算/到期），派差与巡检都校验；
   到期收口为 `failed / mandate_expired`，历史保留 `mandate_id`。恢复任务板时重新签发 24 小时令。

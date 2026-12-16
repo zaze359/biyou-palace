@@ -1409,6 +1409,78 @@ test('跨阵接回：按 device_id 重绑，别的设备不能领', { timeout: 3
   }
 })
 
+test('导入冲突：默认跳过，overwrite 替换 pending，运行中不覆盖', { timeout: 30_000 }, async () => {
+  const dirA = mkdtempSync(joinPath(tmpdir(), 'biyou-ca-'))
+  const dirB = mkdtempSync(joinPath(tmpdir(), 'biyou-cb-'))
+  const dev = { device_id: 'fixed-conflict-1', name: '甲机', platform: 'desktop', app_version: '0.1.0' }
+  const first = await startHost({ name: '甲阵' }, { dataDir: dirA })
+  let second = null
+  try {
+    const joinedA = await call(first.base, 'POST', '/lan/v1/join', {
+      body: joinBody(first.roomId, dev, agent()),
+    })
+    await createTask(first.base, first.hostToken, {
+      title: '甲机的活',
+      kind: 'workspace',
+      execution: { host_member_id: joinedA.body.member_id, paths: ['/tmp/proj'] },
+      assign_to: joinedA.body.member_id,
+    })
+    await createTask(first.base, first.hostToken, { title: '推理活', kind: 'inference' })
+    const exported = await call(first.base, 'GET', '/lan/v1/board/export', { hostToken: first.hostToken })
+    await first.host.stop()
+
+    second = await startHost({ name: '乙阵' }, { dataDir: dirB })
+    const joinedB = await call(second.base, 'POST', '/lan/v1/join', {
+      body: joinBody(second.roomId, dev, agent()),
+    })
+    const imported = await call(second.base, 'POST', '/lan/v1/board/import', {
+      hostToken: second.hostToken,
+      body: { board: exported.body.board },
+    })
+    assert.equal(imported.body.restored, 2)
+
+    // 默认 skip：重复导入不覆盖，报告 skipped
+    const again = await call(second.base, 'POST', '/lan/v1/board/import', {
+      hostToken: second.hostToken,
+      body: { board: exported.body.board },
+    })
+    assert.equal(again.body.restored, 0)
+    assert.equal(again.body.skipped.length, 2)
+
+    // overwrite：替换 pending，标题更新
+    const changed = JSON.parse(JSON.stringify(exported.body.board))
+    changed.tickets.find((item) => item.kind === 'inference').title = '推理活（改）'
+    const overwritten = await call(second.base, 'POST', '/lan/v1/board/import', {
+      hostToken: second.hostToken,
+      body: { board: changed, strategy: 'overwrite' },
+    })
+    assert.equal(overwritten.body.restored, 2)
+    let board = await call(second.base, 'GET', '/lan/v1/board', { hostToken: second.hostToken })
+    assert.ok(board.body.board.tickets.some((item) => item.title === '推理活（改）'))
+
+    // 运行中的任务不允许被覆盖
+    const workspaceTicket = board.body.board.tickets.find((item) => item.kind === 'workspace')
+    const claimed = await call(second.base, 'POST', `/lan/v1/tasks/${workspaceTicket.ticket_id}/claim`, {
+      token: joinedB.body.session_token,
+    })
+    assert.equal(claimed.status, 200)
+    changed.tickets.find((item) => item.kind === 'workspace').title = '被改动'
+    const conflict = await call(second.base, 'POST', '/lan/v1/board/import', {
+      hostToken: second.hostToken,
+      body: { board: changed, strategy: 'overwrite' },
+    })
+    assert.equal(conflict.body.conflicts.length, 1)
+    assert.equal(conflict.body.conflicts[0].reason, 'ticket_active')
+    assert.equal(conflict.body.restored, 1, '另一个 pending 任务仍可覆盖')
+    board = await call(second.base, 'GET', '/lan/v1/board', { hostToken: second.hostToken })
+    assert.ok(board.body.board.tickets.some((item) => item.title === '甲机的活'), '在途任务保持原样')
+  } finally {
+    if (second) await second.host.stop()
+    rmSync(dirA, { recursive: true, force: true })
+    rmSync(dirB, { recursive: true, force: true })
+  }
+})
+
 test('护道复核：洪阶与破阵要两次确认才结道果', { timeout: 30_000 }, async () => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'biyou-guard-'))
   let first = null

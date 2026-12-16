@@ -499,7 +499,10 @@ els.lanExport.addEventListener('click', async () => {
 els.lanImport.addEventListener('click', async () => {
   const result = await api.board.importFile()
   if (result?.ok) {
-    toast(`已接回 ${result.restored} 个任务`)
+    const extra = []
+    if (result.skipped?.length) extra.push(`跳过 ${result.skipped.length}`)
+    if (result.conflicts?.length) extra.push(`冲突 ${result.conflicts.length}`)
+    toast(`已接回 ${result.restored} 个任务${extra.length ? `（${extra.join("，")}）` : ""}`)
     renderLan(await api.lan.status())
   } else if (result && !result.canceled) {
     toast(result.error ?? '导入失败')
