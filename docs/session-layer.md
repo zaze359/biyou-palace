@@ -90,7 +90,8 @@ service.list() / service.get(session_id) / service.restore()
 | S2 | 壳内会话页（流式、审批条），dsh Web 暂留 | ✅ |
 | S3 | 阵灵工具与人格挂进会话引擎（`@biyou/dsh-warden` + personaPrefix） | ✅ |
 | S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | ✅ |
-| S5 | dsh Web 降为「控制台」，会话页成为默认首页 | ✅（移除暂缓：观星台在 dsh slot 里） |
+| S5 | dsh Web 降为「控制台」，会话页成为默认首页 | ✅ |
+| S5.1 | 观星台迁入壳（任务/功德/历史、派差与定夺） | ✅ |
 
 ## 6. 与现有模块的关系
 

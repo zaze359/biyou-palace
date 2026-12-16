@@ -30,6 +30,7 @@ const els = {
     ready: document.getElementById('state-ready'),
     lan: document.getElementById('state-lan'),
     chat: document.getElementById('state-chat'),
+    tasks: document.getElementById('state-tasks'),
   },
   failedMessage: document.getElementById('failed-message'),
   failedTail: document.getElementById('failed-tail'),
@@ -83,6 +84,22 @@ const els = {
   chatInput: document.getElementById('chat-input'),
   chatSend: document.getElementById('chat-send'),
   chatCancel: document.getElementById('chat-cancel'),
+  tasksBadge: document.getElementById('tasks-badge'),
+  tasksTabs: document.getElementById('tasks-tabs'),
+  tasksTasks: document.getElementById('tasks-tasks'),
+  tasksMerit: document.getElementById('tasks-merit'),
+  tasksHistory: document.getElementById('tasks-history'),
+  taskForm: document.getElementById('task-form'),
+  taskTitle: document.getElementById('task-title'),
+  taskGoal: document.getElementById('task-goal'),
+  taskKind: document.getElementById('task-kind'),
+  taskTarget: document.getElementById('task-target'),
+  taskTier: document.getElementById('task-tier'),
+  taskRisk: document.getElementById('task-risk'),
+  taskSearch: document.getElementById('task-search'),
+  taskList: document.getElementById('task-list'),
+  taskEmpty: document.getElementById('task-empty'),
+  taskSubmit: document.getElementById('task-submit'),
   memberLeave: document.getElementById('member-leave'),
   memberReviews: document.getElementById('member-reviews'),
   memberReviewsCount: document.getElementById('member-reviews-count'),
@@ -374,6 +391,7 @@ function renderLan(snapshot) {
       ? '不可用'
       : '已关闭'
   renderMembers(snapshot.members ?? [])
+  if (currentView === 'tasks') void refreshTasks()
 }
 
 async function refreshLan() {
@@ -545,6 +563,427 @@ els.chatCancel.addEventListener('click', async () => {
   if (chatId && api?.session) await api.session.cancel(chatId)
 })
 
+// ---------------------------------------------------------------- 观星台（壳内）
+
+const taskState = {
+  board: null,
+  merit: null,
+  history: null,
+  tab: 'tasks',
+  filter: 'all',
+  query: '',
+  detailId: null,
+  reports: null,
+  timer: null,
+}
+
+function taskUnwrap(result) {
+  if (result?.ok === false) throw new Error(result.error?.message ?? '操作失败')
+  return result?.value ?? null
+}
+
+async function lanTask(action, args) {
+  return taskUnwrap(await api.lanTasks.action(action, args))
+}
+
+async function refreshTasks() {
+  if (!api?.lanTasks) return
+  try {
+    const value = await lanTask('board', {})
+    taskState.board = value?.board ?? null
+    els.tasksBadge.textContent = taskState.board?.room?.name ? `阵中 · ${taskState.board.room.name}` : '阵中'
+    els.tasksBadge.classList.add('is-ok')
+  } catch (error) {
+    taskState.board = null
+    els.tasksBadge.textContent = /开阵/.test(error.message) ? '未开阵' : '读取失败'
+    els.tasksBadge.classList.remove('is-ok')
+  }
+  renderTaskMembers()
+  renderTaskList()
+}
+
+function renderTaskMembers() {
+  const members = taskState.board?.members ?? []
+  const current = els.taskTarget.value
+  els.taskTarget.replaceChildren(new Option('悬赏', ''))
+  for (const member of members) {
+    els.taskTarget.append(new Option(member.name || member.member_id, member.member_id))
+  }
+  if (members.some((member) => member.member_id === current)) els.taskTarget.value = current
+}
+
+function taskActions(ticket) {
+  const actions = []
+  if (ticket.status === 'reported' || ticket.status === 'verifying') {
+    const label = ticket.status === 'verifying' ? '复核通过' : ticket.needs_guardian ? '初验通过' : '通过'
+    actions.push(['accept', 'verifyTask', { decision: 'accept' }, label, 'primary'])
+    actions.push(['reject', 'verifyTask', { decision: 'reject' }, '驳回', 'ghost'])
+  } else if (ticket.status === 'blocked' && ticket.last_report_status === 'question') {
+    actions.push(['answer', 'answerQuestion', {}, '回答', 'primary'])
+  } else if ((ticket.approvals ?? []).length > 0) {
+    const approvalId = ticket.approvals[0].approval_id
+    actions.push(['allow', 'decideApproval', { allow: true, approvalId }, '允许一次', 'primary'])
+    actions.push(['deny-approval', 'decideApproval', { allow: false, approvalId }, '拒绝', 'ghost'])
+  } else if (ticket.status === 'blocked' && ticket.last_reason_code === 'needs_authorization') {
+    actions.push(['authorize', 'authorizeTask', { allow: true }, '授权', 'primary'])
+    actions.push(['deny', 'authorizeTask', { allow: false }, '拒绝', 'ghost'])
+  } else if (!['completed', 'failed', 'canceled'].includes(ticket.status)) {
+    actions.push(['cancel', 'cancelTask', {}, '取消', 'ghost'])
+  }
+  actions.push(['detail', null, {}, ticketStateDetailLabel(ticket), 'ghost'])
+  return actions
+}
+
+function ticketStateDetailLabel(ticket) {
+  return taskState.detailId === ticket.ticket_id ? '收起' : '详情'
+}
+
+function kv(label, value) {
+  if (value === null || value === undefined || value === '') return null
+  const row = document.createElement('div')
+  row.className = 'bo-kv'
+  const key = document.createElement('span')
+  key.className = 'bo-k'
+  key.textContent = label
+  const text = document.createElement('span')
+  text.textContent = String(value)
+  row.append(key, text)
+  return row
+}
+
+function renderTaskRow(ticket) {
+  const entry = document.createElement('li')
+  entry.className = 'bo-entry'
+
+  const item = document.createElement('div')
+  item.className = 'bo-item'
+  item.dataset.attention = ticket.attention?.requires_action ? 'true' : 'false'
+
+  const dot = document.createElement('span')
+  dot.className = 'bo-dot'
+  dot.dataset.status = ticket.status
+
+  const main = document.createElement('div')
+  main.className = 'bo-main'
+  const title = document.createElement('strong')
+  title.textContent = ticket.title
+  title.title = ticket.goal || ticket.title
+  const meta = document.createElement('span')
+  meta.className = 'bo-meta'
+  const parts = [
+    ticket.status,
+    ticket.kind === 'workspace' ? '改文件' : '推理',
+    ticket.assignment?.member_name || (ticket.execution?.host_member_id ? '指定仙徒' : '悬赏'),
+  ]
+  if (ticket.depends_on?.length) parts.push(`依赖 ${ticket.depends_on.length}`)
+  if (ticket.needs_guardian) parts.push('需护道')
+  if (ticket.question && ticket.question.answer === null) parts.push('待回答')
+  if (ticket.budget_status) parts.push(`预算 ${ticket.budget_status.status}`)
+  parts.push(`#${String(ticket.ticket_id).slice(-6)}`)
+  if (ticket.activity) parts.push(ticket.activity)
+  meta.textContent = parts.join(' · ')
+  main.append(title, meta)
+
+  const actions = document.createElement('div')
+  actions.className = 'bo-actions'
+  for (const [key, action, args, label, variant] of taskActions(ticket)) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'bo-btn'
+    button.dataset.taskAction = key
+    button.dataset.ticketId = ticket.ticket_id
+    if (action) button.dataset.action = action
+    if (args?.allow !== undefined) button.dataset.allow = args.allow ? '1' : '0'
+    if (args?.approvalId) button.dataset.approvalId = args.approvalId
+    if (args?.decision) button.dataset.decision = args.decision
+    if (variant === 'primary') button.dataset.variant = 'primary'
+    button.textContent = label
+    actions.append(button)
+  }
+
+  item.append(dot, main, actions)
+  entry.append(item)
+
+  if (taskState.detailId === ticket.ticket_id) {
+    const detail = document.createElement('div')
+    detail.className = 'bo-detail'
+    detail.append(
+      kv('目标', ticket.goal),
+      kv('任务 ID', ticket.ticket_id),
+      kv('类型', `${ticket.kind === 'workspace' ? '改文件' : '推理'} · 品阶 ${ticket.tier} · ${ticket.risk}`),
+      kv('工作区', (ticket.execution?.paths ?? []).join('、')),
+      kv('依赖', (ticket.depends_on ?? []).join('、')),
+      kv('截止', ticket.deadline_at),
+      kv(
+        '用量',
+        ticket.usage
+          ? `in ${ticket.usage.input_tokens ?? '?'} / out ${ticket.usage.output_tokens ?? '?'}`
+          : null,
+      ),
+      kv(
+        '预算',
+        ticket.budget_status
+          ? `${ticket.budget_status.status}${Number.isFinite(ticket.budget_status.cost) ? ` · ${ticket.budget_status.cost.toFixed(4)}` : ''}`
+          : null,
+      ),
+      kv('提问', ticket.question ? `${ticket.question.text}${ticket.question.answer === null ? '（待回答）' : ` → ${ticket.question.answer}`}` : null),
+    )
+    const reportsBox = document.createElement('div')
+    reportsBox.className = 'bo-report'
+    const reportsTitle = document.createElement('div')
+    reportsTitle.className = 'bo-k'
+    reportsTitle.textContent = '回禀'
+    reportsBox.append(reportsTitle)
+    const reports = taskState.reports
+    if (reports === null) {
+      reportsBox.append(Object.assign(document.createElement('div'), { className: 'bo-meta', textContent: '读取中…' }))
+    } else if (reports.length === 0) {
+      reportsBox.append(Object.assign(document.createElement('div'), { className: 'bo-meta', textContent: '没有回禀' }))
+    } else {
+      for (const report of reports) {
+        reportsBox.append(
+          Object.assign(document.createElement('div'), {
+            textContent: `[${report.seq}] ${report.status}：${report.summary || ''}`,
+          }),
+        )
+      }
+    }
+    detail.append(reportsBox)
+    entry.append(detail)
+  }
+
+  return entry
+}
+
+function renderTaskList() {
+  const tickets = taskState.board?.tickets ?? []
+  const query = taskState.query.trim().toLowerCase()
+  const visible = tickets.filter((ticket) => {
+    if (taskState.filter === 'attention' && !ticket.attention?.requires_action) return false
+    if (taskState.filter === 'active' && ['completed', 'failed', 'canceled'].includes(ticket.status)) return false
+    if (!query) return true
+    return [ticket.title, ticket.goal, ticket.ticket_id, ticket.assignment?.member_name, ticket.activity]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(query))
+  })
+  els.taskList.replaceChildren(...visible.map(renderTaskRow))
+  els.taskEmpty.classList.toggle('is-hidden', visible.length > 0)
+  els.taskEmpty.textContent = tickets.length === 0 ? '还没有师门任务。' : '没有匹配的任务。'
+}
+
+async function openTaskDetail(ticketId) {
+  if (taskState.detailId === ticketId) {
+    taskState.detailId = null
+    taskState.reports = null
+    renderTaskList()
+    return
+  }
+  taskState.detailId = ticketId
+  taskState.reports = null
+  renderTaskList()
+  try {
+    const value = await lanTask('taskReports', { ticketId })
+    taskState.reports = value?.reports ?? []
+  } catch {
+    taskState.reports = []
+  }
+  if (taskState.detailId === ticketId) renderTaskList()
+}
+
+async function runTaskAction(button) {
+  const action = button.dataset.action
+  const ticketId = button.dataset.ticketId
+  const kind = button.dataset.taskAction
+  if (kind === 'detail') {
+    await openTaskDetail(ticketId)
+    return
+  }
+  button.disabled = true
+  try {
+    if (kind === 'cancel') await lanTask('cancelTask', { ticketId, reason: '' })
+    else if (kind === 'accept' || kind === 'reject') {
+      await lanTask('verifyTask', { ticketId, decision: button.dataset.decision })
+    } else if (kind === 'allow') {
+      await lanTask('decideApproval', { ticketId, approvalId: button.dataset.approvalId, allow: true })
+    } else if (kind === 'deny-approval') {
+      await lanTask('decideApproval', { ticketId, approvalId: button.dataset.approvalId, allow: false })
+    } else if (kind === 'authorize' || kind === 'deny') {
+      await lanTask('authorizeTask', { ticketId, allow: button.dataset.allow === '1' })
+    } else if (kind === 'answer') {
+      const answer = window.prompt('回答仙徒的提问：', '')
+      if (answer === null) return
+      await lanTask('answerQuestion', { ticketId, answer })
+    } else if (action) {
+      await lanTask(action, { ticketId })
+    }
+    await refreshTasks()
+  } catch (error) {
+    toast(`操作失败：${error.message}`)
+  } finally {
+    button.disabled = false
+  }
+}
+
+let taskPollTimer = null
+
+function startTaskPolling() {
+  stopTaskPolling()
+  taskPollTimer = setInterval(() => {
+    if (currentView === 'tasks') void refreshTasks()
+  }, 3_000)
+}
+
+function stopTaskPolling() {
+  if (taskPollTimer) {
+    clearInterval(taskPollTimer)
+    taskPollTimer = null
+  }
+}
+
+async function loadTaskTab(tab) {
+  taskState.tab = tab
+  for (const button of els.tasksTabs.querySelectorAll('[data-task-tab]')) {
+    button.dataset.active = button.dataset.taskTab === tab ? 'true' : 'false'
+  }
+  els.tasksTasks.classList.toggle('is-hidden', tab !== 'tasks')
+  els.tasksMerit.classList.toggle('is-hidden', tab !== 'merit')
+  els.tasksHistory.classList.toggle('is-hidden', tab !== 'history')
+  if (tab === 'merit') await loadMerit()
+  if (tab === 'history') await loadHistory()
+}
+
+async function loadMerit() {
+  try {
+    const value = await lanTask('merit', { limit: 100 })
+    taskState.merit = value?.merit ?? null
+  } catch (error) {
+    taskState.merit = null
+    toast(`读取功德失败：${error.message}`)
+  }
+  renderMerit()
+}
+
+function renderMerit() {
+  const merit = taskState.merit
+  els.tasksMerit.replaceChildren()
+  if (!merit) {
+    els.tasksMerit.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: '还没有功德记录。' }))
+    return
+  }
+  const head = document.createElement('p')
+  head.textContent = `累计功德 ${merit.total ?? 0}`
+  els.tasksMerit.append(head)
+  for (const member of merit.members ?? []) {
+    const row = document.createElement('div')
+    row.className = 'bo-kv'
+    row.append(
+      Object.assign(document.createElement('span'), { className: 'bo-k', textContent: member.member_name || member.member_id || '未知' }),
+      Object.assign(document.createElement('span'), { textContent: `${member.points} 功德 · ${member.tickets} 单` }),
+    )
+    els.tasksMerit.append(row)
+  }
+  for (const record of merit.records ?? []) {
+    const row = document.createElement('div')
+    row.className = 'bo-meta'
+    row.textContent = `+${record.points} · ${record.title} · ${record.member_name || '未知'}`
+    els.tasksMerit.append(row)
+  }
+}
+
+async function loadHistory() {
+  try {
+    const value = await lanTask('history', { limit: 100 })
+    taskState.history = value?.history ?? null
+  } catch (error) {
+    taskState.history = null
+    toast(`读取历史失败：${error.message}`)
+  }
+  renderHistory()
+}
+
+function renderHistory() {
+  const records = taskState.history?.records ?? []
+  els.tasksHistory.replaceChildren()
+  if (records.length === 0) {
+    els.tasksHistory.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: '还没有历史记录。' }))
+    return
+  }
+  for (const record of records) {
+    const row = document.createElement('div')
+    row.className = 'bo-item'
+    row.append(
+      Object.assign(document.createElement('span'), { className: 'bo-dot' }),
+      Object.assign(document.createElement('div'), { className: 'bo-main' }),
+    )
+    row.firstChild.dataset.status = record.status
+    const main = row.lastChild
+    main.append(
+      Object.assign(document.createElement('strong'), { textContent: record.title }),
+      Object.assign(document.createElement('span'), {
+        className: 'bo-meta',
+        textContent: `${record.status} · ${record.reason || ''} · ${record.archived_at || ''}`,
+      }),
+    )
+    els.tasksHistory.append(row)
+  }
+}
+
+els.tasksTabs.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-task-tab]')
+  if (button) void loadTaskTab(button.dataset.taskTab)
+})
+
+els.taskList.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-task-action]')
+  if (button) void runTaskAction(button)
+})
+
+for (const chip of document.querySelectorAll('[data-task-filter]')) {
+  chip.addEventListener('click', () => {
+    taskState.filter = chip.dataset.taskFilter
+    for (const item of document.querySelectorAll('[data-task-filter]')) {
+      item.dataset.active = item.dataset.taskFilter === taskState.filter ? 'true' : 'false'
+    }
+    renderTaskList()
+  })
+}
+
+els.taskSearch.addEventListener('input', () => {
+  taskState.query = els.taskSearch.value
+  renderTaskList()
+})
+
+els.taskForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  if (!api?.lanTasks) return
+  const title = els.taskTitle.value.trim()
+  if (!title) return
+  const kind = els.taskKind.value
+  const target = els.taskTarget.value
+  const input = { title, kind, tier: Number(els.taskTier.value) || 3, risk: els.taskRisk.value }
+  const goal = els.taskGoal.value.trim()
+  if (goal) input.goal = goal
+  if (target) input.assign_to = target
+  if (kind === 'workspace') {
+    if (!target) {
+      toast('改文件任务必须指定仙徒')
+      return
+    }
+    input.execution = { host_member_id: target, workspace_mode: 'current' }
+  }
+  els.taskSubmit.disabled = true
+  try {
+    await lanTask('createTask', { input })
+    els.taskTitle.value = ''
+    els.taskGoal.value = ''
+    await refreshTasks()
+  } catch (error) {
+    toast(`派差失败：${error.message}`)
+  } finally {
+    els.taskSubmit.disabled = false
+  }
+})
+
 function activateView(view) {
   currentView = view
   for (const item of document.querySelectorAll('.nav-item')) {
@@ -552,17 +991,29 @@ function activateView(view) {
   }
   if (view === 'chat') {
     api?.shell.setDshVisible(false)
+    stopTaskPolling()
     showPanel('chat')
     void loadChat()
     return
   }
+  if (view === 'tasks') {
+    api?.shell.setDshVisible(false)
+    showPanel('tasks')
+    void refreshTasks()
+    if (taskState.tab === 'merit') void loadMerit()
+    if (taskState.tab === 'history') void loadHistory()
+    startTaskPolling()
+    return
+  }
   if (view === 'lan') {
     api?.shell.setDshVisible(false)
+    stopTaskPolling()
     showPanel('lan')
     if (lanSnapshot) renderLan(lanSnapshot)
     else refreshLan()
     return
   }
+  stopTaskPolling()
   api?.shell.setDshVisible(true)
   if (lastDshStatus) renderDsh(lastDshStatus)
   else showPanel('starting')
@@ -642,7 +1093,7 @@ els.retry.addEventListener('click', async () => {
 for (const item of document.querySelectorAll('.nav-item')) {
   item.addEventListener('click', () => {
     const entry = item.dataset.entry
-    if (entry === 'dialog' || entry === 'lan' || entry === 'chat') activateView(entry)
+    if (entry === 'dialog' || entry === 'lan' || entry === 'chat' || entry === 'tasks') activateView(entry)
   })
 }
 

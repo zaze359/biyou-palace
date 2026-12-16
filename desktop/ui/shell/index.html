@@ -16,8 +16,9 @@
 
       <!-- D5：壳只保留客户端本体入口。观星台/功德殿/藏经阁属 dsh 插件 slot 的业务，
            单机首版不进壳；要恢复须先换成插件 slot 承载，不再以壳导航名义存在。 -->
-      <nav class="nav" aria-label="主导航" data-client-owned="3">
+      <nav class="nav" aria-label="主导航" data-client-owned="4">
         <button class="nav-item" data-entry="chat">会话</button>
+        <button class="nav-item" data-entry="tasks">观星台</button>
         <button class="nav-item" data-entry="dialog" title="dsh Web：观星台与高级功能">控制台</button>
         <button class="nav-item" data-entry="lan">联阵</button>
       </nav>
@@ -104,6 +105,61 @@
             </form>
           </div>
         </div>
+      </section>
+
+      <section class="panel tasks-panel is-hidden" id="state-tasks">
+        <div class="chat-head">
+          <div>
+            <h1>观星台</h1>
+            <p class="hint">师门任务、功德与历史。开阵后可用。</p>
+          </div>
+          <span class="badge" id="tasks-badge">未开阵</span>
+        </div>
+
+        <div class="bo-tabs" id="tasks-tabs">
+          <button class="bo-tab" data-task-tab="tasks" data-active="true" type="button">任务</button>
+          <button class="bo-tab" data-task-tab="merit" type="button">功德</button>
+          <button class="bo-tab" data-task-tab="history" type="button">历史</button>
+        </div>
+
+        <div id="tasks-tasks">
+          <form class="bo-card" id="task-form">
+            <div class="bo-row">
+              <input class="bo-input" id="task-title" placeholder="任务标题" maxlength="200" />
+              <select class="bo-select" id="task-kind">
+                <option value="inference">推理</option>
+                <option value="workspace">改文件</option>
+              </select>
+              <select class="bo-select" id="task-target">
+                <option value="">悬赏</option>
+              </select>
+              <button class="primary" id="task-submit" type="submit">派差</button>
+            </div>
+            <div class="bo-row">
+              <input class="bo-input" id="task-goal" placeholder="目标与验收标准（可空）" />
+              <input class="bo-input" id="task-tier" type="number" min="1" max="8" value="3" title="品阶" />
+              <select class="bo-select" id="task-risk">
+                <option value="qingxiu">清修</option>
+                <option value="rushi">入世</option>
+                <option value="pozhen">破阵</option>
+                <option value="chuandao">传道</option>
+              </select>
+            </div>
+          </form>
+
+          <div class="bo-filter">
+            <button class="bo-chip" data-task-filter="all" data-active="true" type="button">全部</button>
+            <button class="bo-chip" data-task-filter="attention" type="button">待处理</button>
+            <button class="bo-chip" data-task-filter="active" type="button">进行中</button>
+            <input class="bo-input" id="task-search" placeholder="搜索标题 / 仙徒 / ID" />
+          </div>
+
+          <ul class="bo-list" id="task-list"></ul>
+          <p class="hint" id="task-empty">还没有师门任务。</p>
+        </div>
+
+        <div class="is-hidden" id="tasks-merit"></div>
+        <div class="is-hidden" id="tasks-history"></div>
       </section>
 
       <section class="panel lan-panel is-hidden" id="state-lan">

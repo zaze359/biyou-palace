@@ -965,3 +965,36 @@ body.platform-darwin .chrome {
   gap: 8px;
   justify-content: flex-end;
 }
+
+
+/* ---- 观星台（从 dsh 插件迁入壳） ---- */
+.bo-tabs{display:flex;gap:4px;margin:0 0 12px}
+.bo-tab{height:28px;padding:0 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-2);font:inherit;font-size:12px;cursor:pointer}
+.bo-tab[data-active="true"]{color:var(--text);border-color:var(--line);background:var(--hover)}
+.bo-card{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;background:var(--bg-layer-1)}
+.bo-row{display:flex;gap:8px;align-items:center}
+.bo-row+.bo-row{margin-top:8px}
+.bo-input,.bo-select{height:30px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12px;min-width:0}
+.bo-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.bo-entry{display:grid;gap:6px;list-style:none}
+.bo-item{display:flex;gap:10px;align-items:center;padding:9px 11px;border:1px solid var(--line);border-radius:10px}
+.bo-item[data-attention="true"]{border-color:color-mix(in srgb, var(--accent) 45%, transparent)}
+.bo-dot{width:8px;height:8px;border-radius:50%;border:1px solid var(--text-3);flex:none}
+.bo-dot[data-status="running"]{background:#3fbf6f;border-color:#3fbf6f}
+.bo-dot[data-status="reported"],.bo-dot[data-status="blocked"]{border-color:var(--warning)}
+.bo-dot[data-status="failed"]{background:var(--danger);border-color:var(--danger)}
+.bo-main{flex:1;min-width:0;display:grid;gap:2px}
+.bo-main strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bo-meta{color:var(--text-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bo-detail{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:6px;font-size:12px;overflow-wrap:anywhere}
+.bo-kv{display:grid;grid-template-columns:72px 1fr;gap:8px}
+.bo-k{color:var(--text-3)}
+.bo-report{border-top:1px dashed var(--line);padding-top:6px;display:grid;gap:4px}
+.bo-actions{display:flex;gap:6px;flex:none}
+.bo-filter{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.bo-filter .bo-input{flex:1;min-width:160px}
+.bo-chip{border:1px solid var(--line);background:transparent;color:var(--text-2);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.bo-chip[data-active="true"]{border-color:var(--accent);color:var(--accent);background:rgba(57,100,254,.08)}
+.bo-btn{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.bo-btn[data-variant="primary"]{background:var(--accent);border-color:transparent;color:#fff}
+.bo-btn:disabled{opacity:.5;cursor:default}

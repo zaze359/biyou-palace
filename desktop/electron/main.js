@@ -19,7 +19,7 @@ import { provisionProfile } from './dsh/provision.js'
 import { DSH_STATE, DshServer } from './dsh/server.js'
 import { redactSecrets } from './dsh/redact.js'
 import { FormationHost } from './lan-host/index.js'
-import { startLanBridge } from './lan-bridge.js'
+import { BRIDGE_ACTIONS, startLanBridge } from './lan-bridge.js'
 import { MemberHost } from './lan-member/index.js'
 import { DshHeadlessRunner } from './lan-member/runner.js'
 import { AcpRunner } from './lan-member/acp-runner.js'
@@ -463,6 +463,32 @@ function registerIpc() {
     return { ok: true, ...ensureMemberHost().status() }
   })
 
+  ipcMain.handle('lan:action', async (event, action, args = {}) => {
+    if (!senderIsShell(event)) return null
+    const handler = BRIDGE_ACTIONS[action]
+    if (typeof handler !== 'function') {
+      return { ok: false, status: 400, value: null, error: { code: 'unknown_action', message: '不支持的操作' } }
+    }
+    try {
+      const host = ensureLanHost()
+      if (host.snapshot().state !== 'hosting') {
+        return { ok: false, status: 409, value: null, error: { code: 'not_hosting', message: '还没开阵' } }
+      }
+      const result = await handler(host, args ?? {})
+      if (result?.status && result.status >= 400) {
+        return {
+          ok: false,
+          status: result.status,
+          value: null,
+          error: result.body?.error ?? { code: 'action_failed', message: '操作失败' },
+        }
+      }
+      return { ok: true, status: result?.status ?? 200, value: result?.body ?? result ?? null }
+    } catch (error) {
+      return { ok: false, status: 500, value: null, error: { code: error.code ?? 'action_failed', message: error.message } }
+    }
+  })
+
   ipcMain.handle('session:list', (event) => (senderIsShell(event) ? ensureSessionService().list() : []))
   ipcMain.handle('session:create', async (event, options = {}) => {
     if (!senderIsShell(event)) return null
@@ -813,7 +839,9 @@ async function probeShellUi(window, initialView = null) {
       chipText: chip ? chip.textContent.trim() : null,
       navEntries: entries,
       navCount: entries.length,
-      deferredNav: entries.filter((entry) => entry !== 'dialog' && entry !== 'lan' && entry !== 'chat'),
+      deferredNav: entries.filter(
+        (entry) => entry !== 'dialog' && entry !== 'lan' && entry !== 'chat' && entry !== 'tasks',
+      ),
     }
   })()`)
 
@@ -866,6 +894,8 @@ async function probeShellUi(window, initialView = null) {
   let taskRows = 0
   let taskDetail = false
   let taskFilter = false
+  let tasksVisible = false
+  let taskRowsShell = 0
   let panelState = null
   let taskError = null
   let memberJoined = false
@@ -1004,6 +1034,18 @@ async function probeShellUi(window, initialView = null) {
         `document.querySelectorAll('[data-biyou="observe"] .bo-chip').length`,
       )
       taskFilter = filters === 3
+
+      // 壳内观星台：切过去应能看到刚才通过插件派的任务
+      await window.webContents.executeJavaScript(
+        `document.querySelector('.nav-item[data-entry="tasks"]')?.click()`,
+      )
+      await sleep(800)
+      tasksVisible = await window.webContents.executeJavaScript(
+        `!document.getElementById('state-tasks')?.classList.contains('is-hidden')`,
+      )
+      taskRowsShell = await window.webContents.executeJavaScript(
+        `document.querySelectorAll('#task-list .bo-entry').length`,
+      )
       try {
         const shot = await dshView.webContents.capturePage()
         const { writeFile } = await import('node:fs/promises')
@@ -1070,6 +1112,8 @@ async function probeShellUi(window, initialView = null) {
     taskRows,
     taskDetail,
     taskFilter,
+    tasksVisible,
+    taskRowsShell,
     initialView,
     chatVisible,
     chatDshHidden,
@@ -1088,7 +1132,7 @@ async function probeShellUi(window, initialView = null) {
         info.form &&
         info.chip &&
         info.chipText === '单机' &&
-        info.navCount === 3 &&
+        info.navCount === 4 &&
         initialView === 'chat' &&
         info.navEntries.includes('chat') &&
         info.deferredNav.length === 0 &&
@@ -1112,6 +1156,8 @@ async function probeShellUi(window, initialView = null) {
         taskRows >= 1 &&
         taskDetail &&
         taskFilter &&
+        tasksVisible &&
+        taskRowsShell >= 1 &&
         memberJoined &&
         memberLeft &&
         uiStopped &&

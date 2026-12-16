@@ -17,8 +17,8 @@ import { isLoopbackAddress } from './lan-host/util.js'
 
 const MAX_BODY_BYTES = 256 * 1024
 
-/** 观星台允许的动作 → 宿主方法。 */
-const ACTIONS = {
+/** 观星台允许的动作 → 宿主方法。壳 IPC 与会话桥共用同一张表。 */
+export const BRIDGE_ACTIONS = {
   board: (host) => host.board(),
   createTask: (host, args) => host.createTask(args.input ?? args),
   cancelTask: (host, args) => host.cancelTask(String(args.ticketId ?? ''), { reason: args.reason }),
@@ -130,7 +130,7 @@ export async function startLanBridge({ ensureHost, dataDir, logger = () => {} })
         }
         const action = payload?.action
         const args = payload?.args ?? {}
-        if (typeof action !== 'string' || !Object.hasOwn(ACTIONS, action)) {
+        if (typeof action !== 'string' || !Object.hasOwn(BRIDGE_ACTIONS, action)) {
           sendJson(res, 400, { ok: false, error: { code: 'unknown_action', message: `不支持的操作：${action}` } })
           return
         }
@@ -138,7 +138,7 @@ export async function startLanBridge({ ensureHost, dataDir, logger = () => {} })
           sendJson(res, 400, { ok: false, error: { code: 'invalid_args', message: 'args 必须是对象' } })
           return
         }
-        const result = ACTIONS[action](ensureHost(), args)
+        const result = BRIDGE_ACTIONS[action](ensureHost(), args)
         // 成功统一 200（201/202 对桥接调用方没有意义），业务错误保留宿主状态码。
         if (result?.status && result.status >= 400) {
           sendJson(res, result.status, result.body ?? { ok: false, error: { code: 'action_failed', message: '操作失败' } })
@@ -190,4 +190,4 @@ export async function startLanBridge({ ensureHost, dataDir, logger = () => {} })
   }
 }
 
-export { ACTIONS as LAN_BRIDGE_ACTIONS }
+export { BRIDGE_ACTIONS as LAN_BRIDGE_ACTIONS }

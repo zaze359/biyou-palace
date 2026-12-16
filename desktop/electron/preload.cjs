@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld('biyou', {
     setDshVisible: (visible) => ipcRenderer.send('shell:dsh-visible', visible),
   },
 
+  lanTasks: {
+    /** 观星台白名单动作：board/createTask/cancelTask/verifyTask/… */
+    action: (action, args = {}) => ipcRenderer.invoke('lan:action', action, args),
+  },
   session: {
     /** 会话列表（含历史） */
     list: () => ipcRenderer.invoke('session:list'),
