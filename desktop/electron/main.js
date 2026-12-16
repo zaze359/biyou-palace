@@ -749,6 +749,7 @@ async function probeShellUi(window) {
   let taskCanceled = false
   let taskRows = 0
   let taskDetail = false
+  let taskFilter = false
   let panelState = null
   let taskError = null
   let memberJoined = false
@@ -883,6 +884,10 @@ async function probeShellUi(window) {
         return { opened: document.querySelectorAll('[data-biyou="observe"] .bo-detail').length > 0 }
       })()`)
       taskDetail = detail?.opened === true
+      const filters = await dshView.webContents.executeJavaScript(
+        `document.querySelectorAll('[data-biyou="observe"] .bo-chip').length`,
+      )
+      taskFilter = filters === 3
       try {
         const shot = await dshView.webContents.capturePage()
         const { writeFile } = await import('node:fs/promises')
@@ -948,6 +953,7 @@ async function probeShellUi(window) {
     taskCanceled,
     taskRows,
     taskDetail,
+    taskFilter,
     panelState,
     taskError,
     memberJoined,
@@ -979,6 +985,7 @@ async function probeShellUi(window) {
         panelState?.tabs === 3 &&
         taskRows >= 1 &&
         taskDetail &&
+        taskFilter &&
         memberJoined &&
         memberLeft &&
         uiStopped &&

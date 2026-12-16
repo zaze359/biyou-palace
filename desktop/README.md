@@ -346,7 +346,7 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 
 `npm run smoke` 的 `report.shell` 会校验联阵入口、表单、状态条、dsh 视图让位与
 开阵/散阵后的页面状态；再打开 dsh 侧栏的「观星台」，经同源路由派一条任务、展开详情、取消它，
-并真的入阵再离阵（`panelState` / `taskCreated` / `taskDetail` / `taskCanceled` / `memberJoined` / `memberLeft`），
+并真的入阵再离阵（`panelState` / `taskCreated` / `taskDetail` / `taskFilter` / `taskCanceled` / `memberJoined` / `memberLeft`），
 输出 `smoke/lan.png`、`smoke/lan-hosting.png`、`smoke/observe.png`。
 
 ### 阵内任务派发（P0）
@@ -398,7 +398,7 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
   通过/驳回/取消/授权/允许一次；功德页是累计功德、仙徒功德榜与最近入账记录；
   历史页是终态任务快照，展开可见每次尝试的完整回禀。
   任务行点「详情」可看目标、工作区/隔离模式、依赖、截止、token 用量与预算、提问与审批、
-  任务时间线与全部回禀。
+  任务时间线与全部回禀。列表支持「全部 / 待处理 / 进行中」筛选与标题/仙徒/ID 搜索。
   壳的联阵页只管开阵、入阵与成员，不再承载业务面板（D5 归属标准）。
 - **数据通道**：Electron 主进程起一个只绑回环的桥（`electron/lan-bridge.js`），
   把地址与一次性令牌写进 `<userData>/lan-bridge.json`（0600）；dsh 插件的 Host half 读它，

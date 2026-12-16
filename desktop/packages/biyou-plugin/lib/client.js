@@ -175,6 +175,10 @@ window.__ModuleLoader__.load({
 .bo-k{color:var(--dsw-alias-label-caption)}
 .bo-report{border-top:1px dashed var(--dsw-alias-border-l3);padding-top:6px;display:grid;gap:4px}
 .bo-actions{display:flex;gap:6px;flex:none}
+.bo-filter{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.bo-filter .bo-input{flex:1;min-width:160px}
+.bo-chip{border:1px solid var(--dsw-alias-border-l3);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.bo-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:rgba(57,100,254,.08)}
 .bo-check{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .bo-error{color:#f25a5a;font-size:12px;margin:8px 0}
 .bo-restore{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary,#3964fe) 40%, transparent);border-radius:10px;padding:10px 12px;margin-bottom:12px}
@@ -208,6 +212,8 @@ window.__ModuleLoader__.load({
       const [merit, setMerit] = React.useState(null);
       const [history, setHistory] = React.useState(null);
       const [detailId, setDetailId] = React.useState(null);
+      const [taskFilter, setTaskFilter] = React.useState("all");
+      const [taskQuery, setTaskQuery] = React.useState("");
       const [reports, setReports] = React.useState(null);
 
       React.useEffect(() => {
@@ -543,11 +549,51 @@ window.__ModuleLoader__.load({
           ),
         );
 
+        const query = taskQuery.trim().toLowerCase();
+        const visibleTickets = tickets.filter((ticket) => {
+          if (taskFilter === "attention" && !ticket.attention?.requires_action) return false;
+          if (taskFilter === "active" && CLOSED.has(ticket.status)) return false;
+          if (!query) return true;
+          return [ticket.title, ticket.goal, ticket.ticket_id, ticket.assignment?.member_name, ticket.activity]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(query));
+        });
+
+        children.push(
+          h(
+            "div",
+            { key: "filter", className: "bo-filter" },
+            ...[
+              ["all", "全部"],
+              ["attention", "待处理"],
+              ["active", "进行中"],
+            ].map(([key, label]) =>
+              h(
+                "button",
+                {
+                  key,
+                  type: "button",
+                  className: "bo-chip",
+                  "data-active": taskFilter === key ? "true" : "false",
+                  onClick: () => setTaskFilter(key),
+                },
+                label,
+              ),
+            ),
+            h("input", {
+              className: "bo-input",
+              placeholder: "搜索标题 / 仙徒 / ID",
+              value: taskQuery,
+              onChange: (event) => setTaskQuery(event.currentTarget.value),
+            }),
+          ),
+        );
+
         children.push(
           h(
             "ul",
             { key: "list", className: "bo-list" },
-            ...tickets.map((ticket) => {
+            ...visibleTickets.map((ticket) => {
               const actions = [];
               if (ticket.status === "reported" || ticket.status === "verifying") {
                 const label = ticket.status === "verifying" ? "复核通过" : ticket.needs_guardian ? "初验通过" : "通过";
@@ -718,7 +764,11 @@ window.__ModuleLoader__.load({
             }),
           ),
         );
-        if (tickets.length === 0) children.push(h("p", { key: "empty", className: "bo-meta" }, "还没有师门任务。"));
+        if (tickets.length === 0) {
+          children.push(h("p", { key: "empty", className: "bo-meta" }, "还没有师门任务。"));
+        } else if (visibleTickets.length === 0) {
+          children.push(h("p", { key: "empty", className: "bo-meta" }, "没有匹配的任务。"));
+        }
       }
 
       return h("div", { "data-biyou": "observe", "data-state": state?.state ?? "unknown", className: "bo-page" }, ...children);
