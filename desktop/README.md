@@ -464,7 +464,7 @@ DEEPSEEK_API_KEY=sk-... npm run drill:lan -- --real   # 额外跑一次真实 AC
 起一个真实阵主 + 7 个真实成员实例（脚本化执行器，不需要模型凭据），按真实 HTTP/SSE 跑：
 
 定向派差 → 执行 → 验收 → 功德 · 悬赏认领 · 危险授权闸 · 逐次审批 · 护道复核（成员复核）·
-依赖 DAG · 隔离 worktree · 截止时间 · 预算评估 · 提问回答 · 历史归档。
+依赖 DAG · 隔离 worktree · 截止时间 · 预算评估 · 提问回答 · 跨阵接回 · 历史归档。
 
 输出 Markdown 表格；任一场景失败退出码为 1，可直接当回归门禁。
 没有 `git` 的环境里，隔离工作区场景会标 ⏭️ 跳过，其余照常跑。
@@ -540,7 +540,7 @@ patch 里写状态——首次确认「预览版说明」会追加 `- id: ui-set
 | `npm run test:lan` | 联阵、任务派发、观星台桥接与壳/插件归属测试 |
 | `npm run test:member` | 仙徒侧集成测试（寻阵/入阵/执行/危险授权/逐次审批/取消/阵散 + ACP + 凭据 patch） |
 | `npm test` | 统一门禁：`test:lan` + `test:member` + `test:drill` |
-| `npm run test:drill` / `drill:lan` | 端到端演练：11 个场景跑通全链路并输出报告 |
+| `npm run test:drill` / `drill:lan` | 端到端演练：12 个场景跑通全链路并输出报告 |
 | `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建 / patch 三方合并） |
 | `npm run icon` | 重新生成图标占位 |
 | `scripts/patch-electron-name.mjs` | 开发态把 Electron.app 的 bundle 名改成「碧游宫」（dev 启动器自动调用，幂等） |

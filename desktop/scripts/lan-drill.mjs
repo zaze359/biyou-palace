@@ -178,6 +178,9 @@ async function main() {
   }
 
   const host = new FormationHost({ logger: () => {}, dataDir })
+  let host2 = null
+  let member2 = null
+  let dataDir2 = null
   const snapshot = await host.open({
     name: '演练阵',
     mode: 'open',
@@ -229,6 +232,7 @@ async function main() {
       memberHost,
       client: memberHost.client,
       token: memberHost.client.credentials().token,
+      device_id: memberHost.device?.device_id ?? null,
     }
     return members[name]
   }
@@ -488,7 +492,62 @@ async function main() {
       return 'blocked → 回答 → running → done'
     })
 
-    // 10. 真实 ACP 执行（--real）
+    // 10. 跨阵接回：导出 → 乙阵导入 → 同设备入阵自动重绑
+    await scenario('跨阵接回', async () => {
+      const created = await createTask({
+        title: '演练：跨阵接回',
+        kind: 'workspace',
+        execution: {
+          host_member_id: members.isolator.member_id,
+          workspace_mode: 'current',
+          paths: [repo],
+        },
+        assign_to: members.isolator.member_id,
+      })
+      const ticketId = created.body.ticket.ticket_id
+      const exported = host.exportBoard()
+      check(exported?.version === 1, '应能导出任务板快照')
+
+      dataDir2 = mkdtempSync(join(tmpdir(), 'biyou-drill-b-'))
+      host2 = new FormationHost({ logger: () => {}, dataDir: dataDir2 })
+      const snap2 = await host2.open({ name: '乙阵', mode: 'open', httpPort: 0, discovery: false, capacity: 4 })
+      const base2 = `http://127.0.0.1:${snap2.endpoints.http_port}`
+      const token2 = host2.snapshot({ includeHostToken: true }).hostToken
+
+      const imported = host2.importBoard(exported, { strategy: 'skip' })
+      check(imported.restored >= 1, '应接回任务')
+
+      const before = await call(base2, 'GET', '/lan/v1/board', { hostToken: token2 })
+      const waiting = before.body.board.tickets.find((item) => item.ticket_id === ticketId)
+      check(waiting, '接回的任务应在乙阵')
+      check(waiting.execution.host_member_id === null, '设备未入阵时应先留空')
+
+      member2 = new MemberHost({
+        dataDir: dataDir2,
+        device: {
+          device_id: members.isolator.device_id ?? 'drill-isolator',
+          name: '乙阵-隔离机',
+          platform: 'desktop',
+          app_version: '0.1.0',
+        },
+        agent: agent(3),
+        runner: new ScriptedRunner(),
+        logger: () => {},
+        autoPoll: false,
+      })
+      await member2.join({ host: '127.0.0.1', port: snap2.endpoints.http_port, roomId: snap2.room.room_id })
+      const joined2 = member2.status().member_id
+
+      const after = await call(base2, 'GET', '/lan/v1/board', { hostToken: token2 })
+      const rebound = after.body.board.tickets.find((item) => item.ticket_id === ticketId)
+      check(rebound.execution.host_member_id === joined2, '同设备入阵应自动重绑')
+
+      const claimed = await member2.client.claim(ticketId)
+      check(claimed.ticket.status === 'offered', '重绑后应可认领')
+      return `接回 ${imported.restored} 个，设备重绑成功`
+    })
+
+    // 11. 真实 ACP 执行（--real）
     if (REAL) {
       await scenario('真实 ACP 执行', async () => {
         const created = await createTask({
@@ -512,7 +571,7 @@ async function main() {
       })
     }
 
-    // 11. 归档与历史汇总
+    // 12. 归档与历史汇总
     await scenario('历史与归档', async () => {
       const history = await call(base, 'GET', '/lan/v1/history', { hostToken })
       check(history.body.history.records.length >= 6, `历史条数偏少：${history.body.history.records.length}`)
@@ -525,6 +584,9 @@ async function main() {
       return `${history.body.history.records.length} 条历史 / 功德 ${merit.body.merit.total}`
     })
   } finally {
+    if (member2) await member2.leave().catch(() => {})
+    if (host2) await host2.stop().catch(() => {})
+    if (dataDir2) rmSync(dataDir2, { recursive: true, force: true })
     for (const memberHost of hosts) await memberHost.leave().catch(() => {})
     await host.stop()
     rmSync(dataDir, { recursive: true, force: true })
