@@ -44,8 +44,14 @@ C 方向引入的是：
 
 ## 2. 工具面
 
-工具由插件 Host 侧注册（`ctx.tools.register`），走现有 loopback 桥与白名单动作，
-不新增联阵协议。
+工具由独立插件 `@biyou/dsh-warden` 的 Host 侧注册（`ctx.tools.register`），
+走现有 loopback 桥与白名单动作，不新增联阵协议。
+
+挂载位置：
+
+- **web profile**（观星台所在）：`runtime/home/profiles/biyou/cordis.patch.yml` 里按包名挂；
+- **acp profile**（会话页引擎）：由 `ensureWardenPatch()` 生成绝对入口路径的 patch，
+  不依赖 acp profile 的 `node_modules`（它运行时才创建）。
 
 | 工具 | 作用 | 首版 |
 |---|---|---|
@@ -94,9 +100,10 @@ C 方向引入的是：
 
 | 期 | 内容 | 验收 |
 |---|---|---|
-| P1 | 只读工具（status/ticket） | ✅ 工具已注册并通过插件加载验证 |
+| P1 | 只读工具（status/ticket） | ✅ 已注册并通过插件加载验证 |
 | P2 | 派差 / 取消 | ✅ 同上 |
-| P2.5 | 阵灵人格 preset（专属会话与系统提示） | 进行中 |
+| P2.5 | 独立插件 `@biyou/dsh-warden` + 挂进会话引擎 | ✅ |
+| P3 | 阵灵人格 preset（专属会话与系统提示） | 待做 |
 | P3 | 巡阵（手动触发）+ 待办汇总 | 「有什么要我定夺的」能列出 |
 | P4 | 定时巡阵、主动提醒 | 需要通知机制，另议 |
 

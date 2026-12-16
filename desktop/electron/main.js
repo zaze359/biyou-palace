@@ -9,9 +9,9 @@
  */
 import { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
 import { createSocket } from 'node:dgram'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { DESKTOP_ROOT, defaultUserDataDir, layoutPaths, runtimeSourceRoot, pinnedNodeRoot as defaultPinnedNodeRoot } from './paths.js'
 import { PINNED } from './versions.js'
 import { resolveNode } from './dsh/resolve-node.js'
@@ -25,6 +25,7 @@ import { DshHeadlessRunner } from './lan-member/runner.js'
 import { AcpRunner } from './lan-member/acp-runner.js'
 import { ensureHeadlessCredentialsPatch } from './lan-member/credentials.js'
 import { SessionService } from './sessions/session-service.js'
+import { ensureWardenPatch } from './sessions/warden-patch.js'
 import { probeLocalModelsSettings } from '../scripts/settings-probe.mjs'
 
 const IS_DEV = !app.isPackaged
@@ -276,7 +277,19 @@ function ensureSessionService() {
     logger: log,
     engine: {
       command: node.execPath,
-      args: [dshBin, '--profile', 'acp', '--patch', ensureHeadlessCredentialsPatch(USER_DATA)],
+      args: [
+        dshBin,
+        '--profile',
+        'acp',
+        '--patch',
+        ensureHeadlessCredentialsPatch(USER_DATA),
+        '--patch',
+        ensureWardenPatch(USER_DATA, {
+          entryPath: app.isPackaged
+            ? join(process.resourcesPath, 'packages', 'biyou-warden', 'lib', 'index.js')
+            : join(DESKTOP_ROOT, 'packages', 'biyou-warden', 'lib', 'index.js'),
+        }),
+      ],
       env: { ...process.env, DSH_HOME: paths.dshHome },
     },
   })

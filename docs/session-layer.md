@@ -87,7 +87,7 @@ service.list() / service.get(session_id) / service.restore()
 |---|---|---|
 | S1 | SessionService + ACP 适配 + 本地 dsh PoC | ✅ |
 | S2 | 壳内会话页（流式、审批条），dsh Web 暂留 | ✅ |
-| S3 | 阵灵 preset（系统提示 + formation_* 工具）用同一服务 | 待做 |
+| S3 | 阵灵工具挂进会话引擎（`@biyou/dsh-warden`）；人格 preset 待做 | 工具 ✅ / preset ⏳ |
 | S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | 待做 |
 | S5 | dsh Web 降为调试视图或移除 | 后面再说 |
 
@@ -95,7 +95,8 @@ service.list() / service.get(session_id) / service.restore()
 
 - `lan-member/acp-client.js`：已是通用 ACP 客户端，会话层直接复用；
 - `lan-member/acp-runner.js`：任务执行专用封装，暂时保留；S4 再统一；
-- `packages/biyou-plugin`：阵灵工具已就绪（`formation_*`），等 S3 接进会话；
+- `packages/biyou-warden`：阵灵工具（`formation_*`），web 与 acp 两个 profile 都挂；
+  acp 侧用绝对入口路径 patch，避免依赖运行时才有的 `node_modules`；
 - 任务协议、联阵协议不变。
 
 ## 7. 开放问题

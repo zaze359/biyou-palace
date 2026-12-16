@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SessionService } from '../electron/sessions/session-service.js'
 import { ensureHeadlessCredentialsPatch } from '../electron/lan-member/credentials.js'
+import { ensureWardenPatch } from '../electron/sessions/warden-patch.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HAS_KEY = Boolean(String(process.env.DEEPSEEK_API_KEY ?? '').trim())
@@ -24,12 +25,28 @@ function engineConfig() {
   const pinned = join(desktopRoot, '.runtime/node/bin/node')
   return {
     command: existsSync(pinned) ? pinned : process.execPath,
-    args: [dshBin, '--profile', 'acp', '--patch', ensureHeadlessCredentialsPatch(dataDir)],
+    args: [
+      dshBin,
+      '--profile',
+      'acp',
+      '--patch',
+      ensureHeadlessCredentialsPatch(dataDir),
+      '--patch',
+      ensureWardenPatch(dataDir, {
+        entryPath: join(desktopRoot, 'packages', 'biyou-warden', 'lib', 'index.js'),
+      }),
+    ],
     env: { ...process.env, DSH_HOME: join(dataDir, 'dsh') },
   }
 }
 
-const service = new SessionService({ dataDir, engine: engineConfig(), logger: () => {} })
+const service = new SessionService({
+  dataDir,
+  engine: engineConfig(),
+  logger: (line) => {
+    if (/error|warden|plugin/i.test(String(line))) console.error(line)
+  },
+})
 let printed = ''
 
 service.on('session.update', ({ update }) => {

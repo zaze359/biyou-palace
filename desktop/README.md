@@ -370,9 +370,9 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
   统一走 ACP；本地 dsh、远端仙徒、阵灵与外部 agent 共用同一套会话/审批逻辑。
   壳内已有「会话」页（新建/发送/流式/审批/停止），dsh 的「对话」暂留为高级视图。
   验证：`npm run session:poc`（见 [设计](docs/session-layer.md)）。
-- **阵灵工具**：插件 Host 侧注册 `formation_status` / `formation_ticket` /
-  `formation_dispatch` / `formation_cancel`，agent 可在会话里查看阵况与派差；
-  验收、危险授权、护道复核**不在工具面**，仍由人到观星台处理（[设计](docs/lan-warden.md)）。
+- **阵灵工具**：独立插件 `@biyou/dsh-warden` 注册 `formation_status` / `formation_ticket` /
+  `formation_dispatch` / `formation_cancel`，web 与会话引擎（acp）都挂；
+  agent 可在对话里查看阵况与派差，验收/危险授权/护道复核仍归人（[设计](docs/lan-warden.md)）。
 - **成员端复核**：入阵页会列出「待我复核」，可直接「复核通过 / 驳回」；状态来自收件箱
   `reviews`，与观星台里的阵主代审是两条独立路径。
 - **成员接入契约**：仙徒客户端按 [`docs/lan-member-protocol.md`](../docs/lan-member-protocol.md)

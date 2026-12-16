@@ -34,6 +34,8 @@ extraResources:
   # 启动时报 ERR_MODULE_NOT_FOUND（S8 打包后验收发现的缺口）。
   - from: packages/biyou-plugin
     to: packages/biyou-plugin
+  - from: packages/biyou-warden
+    to: packages/biyou-warden
   - from: packages/biyou-local-models
     to: packages/biyou-local-models
 

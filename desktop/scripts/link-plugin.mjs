@@ -22,6 +22,7 @@ const SCOPE_DIR = join(PROFILE_DIR, 'node_modules', '@biyou')
 const PACKAGES = [
   { dir: 'biyou-plugin', name: '@biyou/dsh-plugin' },
   { dir: 'biyou-local-models', name: '@biyou/dsh-local-models' },
+  { dir: 'biyou-warden', name: '@biyou/dsh-warden' },
 ]
 
 const checkOnly = process.argv.includes('--check')

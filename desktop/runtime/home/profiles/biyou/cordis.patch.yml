@@ -22,6 +22,11 @@
       config: {}
     # 本地模型：Host half 管运行时/模型/llama-server/provider，browser half 注册
     # 「设置 → 插件 → 本地模型」。运行时与模型都按需下载，不进安装包。
+    # 阵灵工具：查看阵况 / 任务详情 / 派差 / 取消。
+    # 验收、危险授权与护道复核不在工具面，仍由观星台处理。
+    - id: biyou-warden
+      name: '@biyou/dsh-warden'
+      config: {}
     - id: ui-biyou-local-models
       name: '@biyou/dsh-local-models'
       config:
