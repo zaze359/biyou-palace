@@ -366,6 +366,9 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **租约不等于进程已停**：成员 `offline` 只把在途派差的 `liveness` 降为 `unverifiable`，
   **不重派**；只有主动离阵/被踢/自己放弃才回收。
 - **熔断**：同一任务连续 3 次派差失败 → `failed` + `circuit_broken`，不再自动重试。
+- **阵灵工具**：插件 Host 侧注册 `formation_status` / `formation_ticket` /
+  `formation_dispatch` / `formation_cancel`，agent 可在会话里查看阵况与派差；
+  验收、危险授权、护道复核**不在工具面**，仍由人到观星台处理（[设计](docs/lan-warden.md)）。
 - **成员端复核**：入阵页会列出「待我复核」，可直接「复核通过 / 驳回」；状态来自收件箱
   `reviews`，与观星台里的阵主代审是两条独立路径。
 - **成员接入契约**：仙徒客户端按 [`docs/lan-member-protocol.md`](../docs/lan-member-protocol.md)
@@ -539,6 +542,7 @@ patch 里写状态——首次确认「预览版说明」会追加 `- id: ui-set
 | `npm run smoke:quit` | 验证「关窗 → 清理 dsh 子进程 → 无残留」 |
 | `npm run test:lan` | 联阵、任务派发、观星台桥接与壳/插件归属测试 |
 | `npm run test:member` | 仙徒侧集成测试（寻阵/入阵/执行/危险授权/逐次审批/取消/阵散 + ACP + 凭据 patch） |
+| `npm run test:plugin` | 阵灵工具的参数映射与错误透传 |
 | `npm test` | 统一门禁：`test:lan` + `test:member` + `test:drill` |
 | `npm run test:drill` / `drill:lan` | 端到端演练：12 个场景跑通全链路并输出报告 |
 | `npm run test:s7` | 健壮性单测（日志脱敏 / 崩溃恢复 / profile 同步与断链重建 / patch 三方合并） |
