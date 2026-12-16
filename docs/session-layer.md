@@ -87,7 +87,7 @@ service.list() / service.get(session_id) / service.restore()
 |---|---|---|
 | S1 | SessionService + ACP 适配 + 本地 dsh PoC | ✅ |
 | S2 | 壳内会话页（流式、审批条），dsh Web 暂留 | ✅ |
-| S3 | 阵灵工具挂进会话引擎（`@biyou/dsh-warden`）；人格 preset 待做 | 工具 ✅ / preset ⏳ |
+| S3 | 阵灵工具与人格挂进会话引擎（`@biyou/dsh-warden` + personaPrefix） | ✅ |
 | S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | 待做 |
 | S5 | dsh Web 降为调试视图或移除 | 后面再说 |
 

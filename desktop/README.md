@@ -368,7 +368,8 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
 - **熔断**：同一任务连续 3 次派差失败 → `failed` + `circuit_broken`，不再自动重试。
 - **会话层（方案 B）**：dsh 降为引擎，会话归碧游宫（`electron/sessions/`），
   统一走 ACP；本地 dsh、远端仙徒、阵灵与外部 agent 共用同一套会话/审批逻辑。
-  壳内已有「会话」页（新建/发送/流式/审批/停止），dsh 的「对话」暂留为高级视图。
+  壳内已有「会话」页（新建/发送/流式/审批/停止），默认就是「阵灵」人格
+  （system prompt + `formation_*` 工具）；dsh 的「对话」暂留为高级视图。
   验证：`npm run session:poc`（见 [设计](docs/session-layer.md)）。
 - **阵灵工具**：独立插件 `@biyou/dsh-warden` 注册 `formation_status` / `formation_ticket` /
   `formation_dispatch` / `formation_cancel`，web 与会话引擎（acp）都挂；
