@@ -65,6 +65,7 @@ test('壳内有自研会话页（SessionService 前端）', () => {
     assert.ok(html.includes(`id="${id}"`), `缺少节点 #${id}`)
   }
   assert.ok(html.includes('data-entry="chat"'), '导航缺少会话入口')
+  assert.ok(html.includes('控制台'), 'dsh Web 应作为控制台保留')
   const script = read('shell.js')
   assert.match(script, /api\.session\.create\(/)
   assert.match(script, /api\.session\.send\(/)

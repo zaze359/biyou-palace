@@ -97,7 +97,8 @@ const STATUS_TEXT = {
 }
 
 let toastTimer = null
-let currentView = 'dialog'
+// 默认落在自己的会话页；dsh Web 作为控制台保留（观星台还在里面）。
+let currentView = 'chat'
 let lastDshStatus = null
 let lanSnapshot = null
 let memberStatus = null
@@ -136,8 +137,8 @@ function renderDsh(status) {
   els.statusText.textContent = STATUS_TEXT[state] ?? state
   els.restart.disabled = state === 'starting'
 
-  // 联阵页在前台时不抢主区，只更新顶栏状态
-  if (currentView === 'lan') return
+  // 只有「控制台」在前台时才由 dsh 状态接管主区；会话/联阵页不受影响。
+  if (currentView !== 'dialog') return
 
   if (state === 'starting') {
     showPanel('starting')
@@ -605,6 +606,7 @@ async function bootstrap() {
     }
   }
   syncLanMode()
+  activateView(currentView)
 }
 
 // 顶栏高度交给主进程，dsh 视图据此让位（拖动/缩放/全屏都会重算）

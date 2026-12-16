@@ -797,7 +797,7 @@ async function probeBiyouPlugin() {
 }
 
 /** S6 壳 UI：联阵入口存在、切换时 dsh 视图让位、preload 能拿到联阵状态 */
-async function probeShellUi(window) {
+async function probeShellUi(window, initialView = null) {
   const info = await window.webContents.executeJavaScript(`(() => {
     const nav = document.querySelector('.nav-item[data-entry="lan"]')
     const panel = document.getElementById('state-lan')
@@ -1070,6 +1070,7 @@ async function probeShellUi(window) {
     taskRows,
     taskDetail,
     taskFilter,
+    initialView,
     chatVisible,
     chatDshHidden,
     sessionCreated,
@@ -1088,6 +1089,7 @@ async function probeShellUi(window) {
         info.chip &&
         info.chipText === '单机' &&
         info.navCount === 3 &&
+        initialView === 'chat' &&
         info.navEntries.includes('chat') &&
         info.deferredNav.length === 0 &&
         ipcState === 'standalone' &&
@@ -1263,7 +1265,15 @@ async function runSmoke(window, status) {
     const shellShot = await window.webContents.capturePage()
     await writeFile(join(paths.smokeDir, 'shell.png'), shellShot.toPNG())
 
+    const initialView = await window.webContents
+      .executeJavaScript(`document.querySelector('.nav-item.is-active')?.dataset.entry ?? null`)
+      .catch(() => null)
     if (dshView) {
+      // 默认落在会话页时 dsh 视图是隐藏的；先切到控制台，保证设置页探针有可见的合成表面。
+      await window.webContents
+        .executeJavaScript(`document.querySelector('.nav-item[data-entry="dialog"]')?.click()`)
+        .catch(() => {})
+      await sleep(500)
       report.dshView = { loaded: await waitForDshViewLoad(), url: dshView.webContents.getURL() }
       report.dshView.colorScheme = await dshView.webContents
         .executeJavaScript("({ dark: matchMedia('(prefers-color-scheme: dark)').matches, bg: getComputedStyle(document.body).backgroundColor })")
@@ -1326,7 +1336,7 @@ async function runSmoke(window, status) {
       if (!report.dshView.localModelsSettings.ok) report.ok = false
     }
 
-    report.shell = await probeShellUi(window)
+    report.shell = await probeShellUi(window, initialView)
     if (!report.shell.ok) report.ok = false
 
     report.lan = await probeLanHost()
