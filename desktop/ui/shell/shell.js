@@ -53,6 +53,8 @@ const els = {
   lanMembers: document.getElementById('lan-members'),
   lanMembersCount: document.getElementById('lan-members-count'),
   lanEmpty: document.getElementById('lan-empty'),
+  lanExport: document.getElementById('lan-export'),
+  lanImport: document.getElementById('lan-import'),
   lanRefresh: document.getElementById('lan-refresh'),
   lanDisband: document.getElementById('lan-disband'),
   memberBadge: document.getElementById('member-badge'),
@@ -485,6 +487,22 @@ els.lanForm.addEventListener('submit', async (event) => {
     showLanError(error.message)
   } finally {
     els.lanOpen.disabled = lanSnapshot?.state !== 'standalone'
+  }
+})
+
+els.lanExport.addEventListener('click', async () => {
+  const result = await api.board.exportFile()
+  if (result?.ok) toast(`已导出 ${result.tickets} 个任务`)
+  else if (result && !result.canceled) toast(result.error ?? '导出失败')
+})
+
+els.lanImport.addEventListener('click', async () => {
+  const result = await api.board.importFile()
+  if (result?.ok) {
+    toast(`已接回 ${result.restored} 个任务`)
+    renderLan(await api.lan.status())
+  } else if (result && !result.canceled) {
+    toast(result.error ?? '导入失败')
   }
 })
 

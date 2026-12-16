@@ -373,6 +373,20 @@ export class FormationHost extends EventEmitter {
     return { status: 200, body: { ok: true, restored: count, archive: pending.file } }
   }
 
+  /** 导出当前任务板快照（跨阵接回用）。 */
+  exportBoard() {
+    if (!this.room) return null
+    return this.room.tasks.exportState({ roomName: this.room.name })
+  }
+
+  /** 导入另一阵的任务板快照；返回接回条数。 */
+  importBoard(state) {
+    if (!this.room) throw new Error('阵不存在或已解散')
+    const count = this.room.tasks.importExternalState(state)
+    this.scheduleBoardSave()
+    return count
+  }
+
   scheduleBoardSave() {
     if (!this.boardFile || this.boardSaveTimer) return
     this.boardSaveTimer = setTimeout(() => {

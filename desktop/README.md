@@ -372,8 +372,9 @@ npm run smoke        # Electron 内开阵 → 入阵 → UDP 发现 → 散阵�
   实现；入阵前先读 `GET /lan/v1/meta` 协商能力（features / limits / 仙箓字段）。
 - **提问通道**：执行器给 dsh 挂一个本机 MCP 工具 `ask_shifu`；agent 需要澄清时调用它，
   任务进 `blocked`，观星台出现「回答」按钮，答案原路返回给 agent（凭据只走子进程环境变量）。
-- **跨阵接回**：`/lan/v1/board/export` 导出快照，`/board/import` 导入另一阵；
-  workspace 任务按 `device_id` 重绑，设备未入阵时先等它。
+- **跨阵接回**：联阵页可「导出任务板 / 导入任务板」（文件对话框），底层是
+  `/lan/v1/board/export` 与 `/board/import`；workspace 任务按 `device_id` 重绑，
+  设备未入阵时先等它。
 - **师门令**：创建任务时签发不可变授权（范围/法宝/数据边界/预算/到期），派差与巡检都校验；
   到期收口为 `failed / mandate_expired`，历史保留 `mandate_id`。恢复任务板时重新签发 24 小时令。
 - **时间与预算**：`deadline_at` 由阵主每秒巡检（到点中断派差、任务失败、下游连坐）；

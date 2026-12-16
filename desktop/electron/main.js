@@ -7,9 +7,10 @@
  *   - 品牌壳（本进程加载 ui/shell）+ dsh UI（WebContentsView 独立渲染进程）
  *   - 受控 IPC：渲染层只能通过 preload 白名单拿状态、重启、改布局
  */
-import { app, BrowserWindow, Menu, WebContentsView, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
 import { createSocket } from 'node:dgram'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DESKTOP_ROOT, defaultUserDataDir, layoutPaths, runtimeSourceRoot, pinnedNodeRoot as defaultPinnedNodeRoot } from './paths.js'
 import { PINNED } from './versions.js'
@@ -412,6 +413,49 @@ function registerIpc() {
     if (!senderIsShell(event)) return null
     await ensureMemberHost().leave()
     return { ok: true, ...ensureMemberHost().status() }
+  })
+
+  ipcMain.handle('board:export', async (event) => {
+    if (!senderIsShell(event)) return null
+    try {
+      const host = ensureLanHost()
+      if (host.snapshot().state !== 'hosting') return { ok: false, error: '还没开阵' }
+      const board = host.exportBoard()
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: '导出任务板',
+        defaultPath: join(app.getPath('downloads'), `biyou-board-${stamp}.json`),
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (picked.canceled || !picked.filePath) return { ok: false, canceled: true }
+      await writeFile(picked.filePath, JSON.stringify(board, null, 2), 'utf8')
+      return { ok: true, path: picked.filePath, tickets: board.tickets.length }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+
+  ipcMain.handle('board:import', async (event) => {
+    if (!senderIsShell(event)) return null
+    try {
+      const host = ensureLanHost()
+      if (host.snapshot().state !== 'hosting') return { ok: false, error: '还没开阵' }
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: '导入任务板',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (picked.canceled || picked.filePaths.length === 0) return { ok: false, canceled: true }
+      const raw = await readFile(picked.filePaths[0], 'utf8')
+      const state = JSON.parse(raw)
+      if (!state || state.version !== 1 || !Array.isArray(state.tickets)) {
+        return { ok: false, error: '不是有效的任务板快照' }
+      }
+      const restored = host.importBoard(state)
+      return { ok: true, path: picked.filePaths[0], restored }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
   })
 
   ipcMain.handle('member:review', async (event, ticketId, decision) => {

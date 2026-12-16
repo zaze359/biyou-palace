@@ -36,6 +36,12 @@ contextBridge.exposeInMainWorld('biyou', {
     setDshVisible: (visible) => ipcRenderer.send('shell:dsh-visible', visible),
   },
 
+  board: {
+    /** 导出当前任务板到用户选择的文件 */
+    exportFile: () => ipcRenderer.invoke('board:export'),
+    /** 从另一阵的快照接回任务 */
+    importFile: () => ipcRenderer.invoke('board:import'),
+  },
   lan: {
     status: () => ipcRenderer.invoke('lan:status'),
     /** options: { name, mode: 'open'|'closed', passcode, capacity } */

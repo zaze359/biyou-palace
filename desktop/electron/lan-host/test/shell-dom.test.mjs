@@ -59,6 +59,15 @@ test('观星台在 dsh 插件里注册：sidebar.panellist + main keyed', () => 
   assert.match(client, /\/api\/biyou-lan\/action/)
 })
 
+test('联阵页有任务板导出/导入入口', () => {
+  const html = read('index.html')
+  assert.ok(html.includes('id="lan-export"'), '缺少导出按钮')
+  assert.ok(html.includes('id="lan-import"'), '缺少导入按钮')
+  const script = read('shell.js')
+  assert.match(script, /api\.board\.exportFile\(\)/)
+  assert.match(script, /api\.board\.importFile\(\)/)
+})
+
 test('入阵页有成员端复核界面', () => {
   const html = read('index.html')
   for (const id of ['member-reviews', 'member-reviews-count', 'member-review-list']) {
