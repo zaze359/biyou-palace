@@ -55,7 +55,8 @@ service.list() / service.get(session_id) / service.restore()
 { "id": "…", "role": "user|assistant|tool|approval", "text": "…", "at": "…" }
 ```
 
-- 流式 `agent_message_chunk` 追加到当前 assistant 消息；
+- 流式更新同时接受真实 ACP 的 `sessionUpdate` 与旧测试的 `type` 字段；
+  `agent_message_chunk` 追加到当前 assistant 消息；
 - `tool_call` / `tool_call_update` 记成 `tool` 消息；
 - 审批决定记成 `approval` 消息，便于回看是谁放行的。
 
@@ -88,13 +89,14 @@ service.list() / service.get(session_id) / service.restore()
 | S1 | SessionService + ACP 适配 + 本地 dsh PoC | ✅ |
 | S2 | 壳内会话页（流式、审批条），dsh Web 暂留 | ✅ |
 | S3 | 阵灵工具与人格挂进会话引擎（`@biyou/dsh-warden` + personaPrefix） | ✅ |
-| S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | 待做 |
+| S4 | MemberHost 的 AcpRunner 改为复用 SessionService 适配器 | ✅ |
 | S5 | dsh Web 降为调试视图或移除 | 后面再说 |
 
 ## 6. 与现有模块的关系
 
 - `lan-member/acp-client.js`：已是通用 ACP 客户端，会话层直接复用；
-- `lan-member/acp-runner.js`：任务执行专用封装，暂时保留；S4 再统一；
+- `lan-member/acp-runner.js`：已改为复用 SessionService（S4），只保留任务语义
+  （提示词、危险授权、进度节流、超时）与返回形状；
 - `packages/biyou-warden`：阵灵工具（`formation_*`），web 与 acp 两个 profile 都挂；
   acp 侧用绝对入口路径 patch，避免依赖运行时才有的 `node_modules`；
 - 任务协议、联阵协议不变。

@@ -14,6 +14,21 @@ import { AcpClient } from '../lan-member/acp-client.js'
 
 const MAX_MESSAGES = 2_000
 
+/** session/new 的 model 选项：currentValue 是 JSON 字符串 `["provider","model"]`。 */
+export function modelFromConfigOptions(configOptions) {
+  const option = (configOptions ?? []).find((item) => item?.id === 'model')
+  if (!option || typeof option.currentValue !== 'string') return null
+  try {
+    const parsed = JSON.parse(option.currentValue)
+    if (Array.isArray(parsed) && parsed.length >= 2) {
+      return { provider: String(parsed[0]), model: String(parsed[1]) }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 function writeJson(file, value) {
   mkdirSync(join(file, '..'), { recursive: true })
   const temp = `${file}.tmp`
@@ -40,8 +55,10 @@ export class SessionService extends EventEmitter {
   #summary(session) {
     return {
       session_id: session.id,
+      engine_session_id: session.engineSessionId,
       title: session.title,
       cwd: session.cwd,
+      model: session.model ?? null,
       closed: session.closed,
       messages: session.messages.length,
       usage: session.usage,
@@ -91,6 +108,7 @@ export class SessionService extends EventEmitter {
         title: session.title,
         cwd: session.cwd,
         engine_session_id: session.engineSessionId,
+        model: session.model,
         usage: session.usage,
         created_at: session.createdAt,
         updated_at: session.updatedAt,
@@ -122,6 +140,7 @@ export class SessionService extends EventEmitter {
           title: typeof raw.title === 'string' ? raw.title : '历史会话',
           cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
           engineSessionId: raw.engine_session_id ?? null,
+          model: raw.model ?? null,
           usage: raw.usage ?? null,
           createdAt: raw.created_at ?? new Date(0).toISOString(),
           updatedAt: raw.updated_at ?? new Date(0).toISOString(),
@@ -147,6 +166,7 @@ export class SessionService extends EventEmitter {
       env: this.engine.env ?? process.env,
       cwd: this.engine.cwd ?? cwd,
       logger: this.logger,
+      ...(this.engine.spawnImpl ? { spawnImpl: this.engine.spawnImpl } : {}),
     })
     client.start()
     await client.initialize({ clientName: 'biyou-client', clientVersion: '0.1.0' })
@@ -159,6 +179,7 @@ export class SessionService extends EventEmitter {
     const session = {
       id: randomUUID(),
       engineSessionId: created.sessionId,
+      model: modelFromConfigOptions(created.configOptions),
       title,
       cwd,
       createdAt: new Date(this.clock()).toISOString(),
@@ -194,7 +215,8 @@ export class SessionService extends EventEmitter {
   }
 
   #onUpdate(session, update) {
-    const type = update?.type
+    // 真实 ACP 用 `sessionUpdate`；本地假引擎与旧测试用 `type`，两种都认。
+    const type = update?.sessionUpdate ?? update?.type
     if (type === 'agent_message_chunk' && update.content?.type === 'text') {
       if (!session.currentAssistant) {
         session.currentAssistant = this.#append(session, 'assistant', '')
@@ -254,7 +276,11 @@ export class SessionService extends EventEmitter {
     try {
       const result = await session.client.prompt(session.engineSessionId, text)
       session.usage = result?.usage ?? session.usage
-      return { stop_reason: result?.stopReason ?? 'end_turn', usage: result?.usage ?? null }
+      return {
+        stop_reason: result?.stopReason ?? 'end_turn',
+        usage: result?.usage ?? null,
+        model: session.model ?? null,
+      }
     } finally {
       session.currentAssistant = null
       session.updatedAt = new Date(this.clock()).toISOString()
@@ -266,6 +292,17 @@ export class SessionService extends EventEmitter {
   cancel(sessionId) {
     const session = this.#require(sessionId)
     session.client?.cancel(session.engineSessionId)
+    return { ok: true }
+  }
+
+  /** 兜底：取消没生效时直接杀掉引擎进程。 */
+  kill(sessionId) {
+    const session = this.sessions.get(sessionId)
+    try {
+      session?.client?.kill('SIGKILL')
+    } catch {
+      /* 已经退出 */
+    }
     return { ok: true }
   }
 

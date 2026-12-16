@@ -6,7 +6,7 @@
  *     普通任务转给 onApproval（阵眼在观星台上决定）。
  *   - 流式更新来自 `session/update`，不需要解析 stdout 的私有 JSON。
  */
-import { AcpClient } from './acp-client.js'
+import { SessionService } from '../sessions/session-service.js'
 import { hasDshCredential } from './runner.js'
 
 export class AcpRunner {
@@ -45,16 +45,16 @@ export class AcpRunner {
     if (!active || active.cancelled) return false
     active.cancelled = true
     try {
-      active.client.cancel(active.sessionId)
+      active.service.cancel(active.sessionId)
     } catch {
       /* 会话可能还没建好 */
     }
-    active.killTimer = setTimeout(() => active.client.kill('SIGKILL'), 5_000)
+    active.killTimer = setTimeout(() => active.service.kill(active.sessionId), 5_000)
     active.killTimer.unref?.()
     return true
   }
 
-  async run(ticket, { cwd, danger = false, mcpServers = [], onProgress = () => {}, onApproval = null } = {}) {
+  async run(ticket, { cwd, danger = false, mcpServers = [], onProgress = () => {}, onApproval = null, signal = null } = {}) {
     const workdir = cwd || process.cwd()
     if (!this.patchPath && !hasDshCredential({ cwd: workdir, dshHome: this.dshHome, env: this.env })) {
       return {
@@ -74,18 +74,19 @@ export class AcpRunner {
       this.profile,
       ...(this.patchPath ? ['--patch', this.patchPath] : []),
     ]
-    const client = new AcpClient({
+    const service = new SessionService({ dataDir: null, logger: this.logger })
+    service.engine = {
       command: this.nodePath,
       args,
       env: { ...this.env, ...(this.dshHome ? { DSH_HOME: this.dshHome } : {}) },
       cwd: workdir,
-      logger: this.logger,
       ...(this.spawnImpl ? { spawnImpl: this.spawnImpl } : {}),
-    })
+    }
 
     const state = {
-      client,
+      service,
       sessionId: null,
+      engineSessionId: null,
       cancelled: false,
       timedOut: false,
       killTimer: null,
@@ -109,45 +110,40 @@ export class AcpRunner {
       }
     }
 
-    client.onUpdate = (update) => {
-      if (!update) return
-      switch (update.sessionUpdate) {
-        case 'agent_message_chunk': {
-          const text = update.content?.text
-          if (typeof text === 'string' && text) {
-            state.texts.push(text)
-            if (state.texts.length > 200) state.texts.splice(0, state.texts.length - 200)
-          }
-          emitProgress('生成中')
-          return
+    service.on('session.update', ({ update }) => {
+      const kind = update?.sessionUpdate ?? update?.type
+      if (kind === 'agent_message_chunk') {
+        const text = update.content?.text
+        if (typeof text === 'string' && text) {
+          state.texts.push(text)
+          if (state.texts.length > 200) state.texts.splice(0, state.texts.length - 200)
         }
-        case 'agent_thought_chunk':
-          emitProgress('思考中')
-          return
-        case 'tool_call': {
-          const title = update.title || update.kind || '工具'
-          state.tools.push(title)
-          emitProgress(`调用 ${title}`)
-          return
-        }
-        case 'tool_call_update':
-          if (update.status === 'failed') emitProgress('工具失败')
-          return
-        default:
-          return
+        emitProgress('生成中')
+      } else if (kind === 'agent_thought_chunk') {
+        emitProgress('思考中')
+      } else if (kind === 'tool_call') {
+        const title = update.title || update.kind || '工具'
+        state.tools.push(title)
+        emitProgress(`调用 ${title}`)
+      } else if (kind === 'tool_call_update') {
+        if (update.status === 'failed') emitProgress('工具失败')
       }
-    }
+    })
 
-    client.onPermission = async ({ title, description }) => {
-      if (danger) return true
-      if (!onApproval) return false
-      try {
-        return Boolean(await onApproval({ title, description }))
-      } catch (error) {
-        this.logger(`[acp] 审批转发失败，按拒绝处理：${error.message}`)
-        return false
+    service.on('session.approval', async ({ session_id, approval }) => {
+      let allow = false
+      if (danger) {
+        allow = true
+      } else if (onApproval) {
+        try {
+          allow = Boolean(await onApproval({ title: approval.tool, description: approval.reason }))
+        } catch (error) {
+          this.logger(`[acp] 审批转发失败，按拒绝处理：${error.message}`)
+          allow = false
+        }
       }
-    }
+      service.decide(session_id, approval.approval_id, allow)
+    })
 
     const timeout = this.timeoutMs > 0
       ? setTimeout(() => {
@@ -156,20 +152,18 @@ export class AcpRunner {
         }, this.timeoutMs)
       : null
     timeout?.unref?.()
+    const onAbort = () => this.cancel()
+    signal?.addEventListener?.('abort', onAbort, { once: true })
 
     try {
-      client.start()
-      await client.initialize()
-      const created = await client.newSession(workdir, mcpServers)
-      state.sessionId = created?.sessionId ?? null
-      if (!state.sessionId) throw new Error('ACP 没有返回 sessionId')
-      state.model = modelFromConfigOptions(created?.configOptions)
+      const created = await service.createSession({ cwd: workdir, title: ticket.title, mcpServers })
+      state.sessionId = created.session_id
+      state.engineSessionId = created.engine_session_id
+      state.model = created.model ?? null
 
-      const promptText = buildPrompt(ticket)
-      const result = await client.prompt(state.sessionId, promptText)
-      const stopReason = result?.stopReason ?? 'end_turn'
-      state.usage = result?.usage ?? null
-      await client.closeSession(state.sessionId)
+      const result = await service.send(created.session_id, buildPrompt(ticket))
+      state.usage = result.usage ?? null
+      state.model = result.model ?? state.model
 
       const summary = state.texts.join('').trim()
       if (state.cancelled) {
@@ -177,7 +171,7 @@ export class AcpRunner {
           ok: false,
           code: 0,
           summary,
-          sessionId: state.sessionId,
+          sessionId: state.engineSessionId,
           tools: state.tools,
           usage: state.usage,
           model: state.model,
@@ -185,17 +179,17 @@ export class AcpRunner {
           error: '已按阵眼要求中止',
         }
       }
-      const ok = stopReason === 'end_turn'
+      const ok = result.stop_reason === 'end_turn'
       return {
         ok,
         code: ok ? 0 : 1,
         summary,
-        sessionId: state.sessionId,
+        sessionId: state.engineSessionId,
         tools: state.tools,
         usage: state.usage,
         model: state.model,
         cancelled: false,
-        error: ok ? null : state.timedOut ? '执行超时，已中止' : `ACP 停止原因：${stopReason}`,
+        error: ok ? null : state.timedOut ? '执行超时，已中止' : `ACP 停止原因：${result.stop_reason}`,
       }
     } catch (error) {
       const summary = state.texts.join('').trim()
@@ -203,7 +197,7 @@ export class AcpRunner {
         ok: false,
         code: 1,
         summary,
-        sessionId: state.sessionId,
+        sessionId: state.engineSessionId,
         tools: state.tools,
         usage: state.usage,
         model: state.model,
@@ -213,31 +207,14 @@ export class AcpRunner {
     } finally {
       if (timeout) clearTimeout(timeout)
       if (state.killTimer) clearTimeout(state.killTimer)
-      client.kill('SIGTERM')
+      signal?.removeEventListener?.('abort', onAbort)
+      await service.closeAll().catch(() => {})
       if (this.active === state) this.active = null
     }
   }
 }
 
-/**
- * 从 session/new 的 configOptions 里取模型路由。
- * dsh 的 model 选项 currentValue 是 JSON 字符串 `["provider","model"]`。
- */
-export function modelFromConfigOptions(configOptions) {
-  const option = (configOptions ?? []).find((item) => item?.id === 'model')
-  if (!option) return null
-  const raw = option.currentValue
-  if (typeof raw !== 'string') return null
-  try {
-    const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed) && parsed.length >= 2) {
-      return { provider: String(parsed[0]), model: String(parsed[1]) }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
+export { modelFromConfigOptions } from '../sessions/session-service.js'
 
 /** 与 headless 执行器共享同一份任务提示词口径。 */
 export function buildPrompt(ticket) {

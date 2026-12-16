@@ -13,7 +13,7 @@ const chunk = (text) =>
   send({
     jsonrpc: '2.0',
     method: 'session/update',
-    params: { sessionId: 's1', update: { type: 'agent_message_chunk', content: { type: 'text', text } } },
+    params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } },
   })
 
 function finish(id) {
